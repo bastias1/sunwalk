@@ -17,27 +17,32 @@ function enSegundoPlano(tarea: () => Promise<unknown>, etiqueta: string) {
 const ESTADOS_RESERVA = ["pendiente", "confirmada", "completada", "cancelada", "no_asistio"];
 const ESTADOS_PEDIDO = ["pendiente", "confirmado", "preparando", "listo_retiro", "enviado", "entregado", "cancelado"];
 
-export async function updateBookingStatus(id: number, status: string) {
+export async function updateBookingStatus(id: number, status: string, motivo?: string): Promise<{ error?: string }> {
     if (!ESTADOS_RESERVA.includes(status)) {
-        throw new Error("Estado de reserva inválido");
+        return { error: "Estado de reserva inválido" };
     }
 
     const supabase = await createClient();
 
-    // RLS: solo el personal de la barbería puede cambiar el estado
-    let consulta = supabase.from("reserva").update({ estado: status }).eq("id_reserva", id);
+    // RLS: solo el personal de la barbería (un profesional, solo sus citas). Los triggers ponen las reglas:
+    // cancelar antes de que empiece, asistencia desde que empieza y corregirla hasta 3 días después
+    const cambios = status === "cancelada"
+        ? { estado: status, motivo_cancelacion: motivo?.trim().slice(0, 300) || null }
+        : { estado: status };
+    let consulta = supabase.from("reserva").update(cambios).eq("id_reserva", id);
     // Ya cancelada: no se repite ni el cambio ni el correo al cliente
     if (status === "cancelada") consulta = consulta.neq("estado", "cancelada");
     const { data, error } = await consulta.select("id_reserva").maybeSingle();
 
-    if (!error && !data && status === "cancelada") return;
+    if (!error && !data && status === "cancelada") return {};
 
     if (error || !data) {
         console.error("Error updating booking status:", error);
-        throw new Error("Failed to update booking status");
+        // Mensajes de los triggers (plazos), pensados para mostrarse tal cual
+        return { error: error?.code === "23514" ? error.message : "No se pudo actualizar la cita" };
     }
 
-    // Al completar la cita se invita al cliente a dejar su reseña
+    // Al completar la cita se invita al cliente a dejar su reseña (se omite si ya la dejó, aunque esté archivada)
     if (status === "completada") {
         enSegundoPlano(() => notificarResenaReserva(id), "reseña de reserva");
     }
@@ -48,6 +53,7 @@ export async function updateBookingStatus(id: number, status: string) {
     }
 
     revalidatePath("/[slug]/dashboard", "layout");
+    return {};
 }
 
 export async function updateOrderStatus(id: number, status: string) {

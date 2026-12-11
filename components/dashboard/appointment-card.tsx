@@ -2,12 +2,35 @@
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Appointment } from "@/lib/services/dashboard-service";
 import { Check, Clock, User, X } from "lucide-react";
 import { updateBookingStatus } from "@/app/[slug]/dashboard/actions";
-import { formatCLP } from "@/lib/datetime";
+import { silenciarAvisosDeReservas } from "@/components/dashboard/reservas-realtime";
+import { formatCLP, formatFecha } from "@/lib/datetime";
 import { useState } from "react";
 import { toast } from "sonner";
+
+// La asistencia se corrige (asistió <-> ausente) hasta 3 días después; lo mismo aplica el trigger en la BD
+const PLAZO_CORRECCION_MS = 3 * 24 * 60 * 60 * 1000;
+
+const AVISO: Record<string, string> = {
+    completada: "Cita marcada como asistió",
+    no_asistio: "Cita marcada como ausente",
+    cancelada: "Cita cancelada: le avisamos al cliente por correo",
+};
 
 interface AppointmentCardProps {
     appointment: Appointment;
@@ -15,20 +38,32 @@ interface AppointmentCardProps {
 
 export function AppointmentCard({ appointment }: AppointmentCardProps) {
     const [isLoading, setIsLoading] = useState(false);
+    const [motivo, setMotivo] = useState("");
 
-    const handleStatusUpdate = async (status: string) => {
+    const handleStatusUpdate = async (status: string, motivoCancelacion?: string) => {
         try {
             setIsLoading(true);
-            await updateBookingStatus(appointment.id, status);
-            toast.success(status === 'completada' ? 'Cita marcada como completada' : 'Cita marcada como ausente');
-        } catch (error) {
+            // El aviso en tiempo real de "se canceló" sería de este mismo cambio
+            if (status === "cancelada") silenciarAvisosDeReservas(5_000);
+            const r = await updateBookingStatus(appointment.id, status, motivoCancelacion);
+            if (r.error) toast.error(r.error);
+            else toast.success(AVISO[status]);
+        } catch {
             toast.error('Error al actualizar el estado de la cita');
         } finally {
             setIsLoading(false);
         }
     };
 
-    const isPending = !['completada', 'no_asistio', 'cancelada'].includes(appointment.estado || '');
+    const inicio = new Date(appointment.inicio).getTime();
+    const ahora = Date.now();
+    const abierta = appointment.estado === "pendiente" || appointment.estado === "confirmada";
+    const marcada = appointment.estado === "completada" || appointment.estado === "no_asistio";
+    const empezo = ahora >= inicio;
+    const corregible = marcada && ahora <= inicio + PLAZO_CORRECCION_MS;
+    const otroEstado = appointment.estado === "completada" ? "no_asistio" : "completada";
+    const nombreCliente = [appointment.cliente?.nombre, appointment.cliente?.apellido].filter(Boolean).join(" ") || "este cliente";
+    const cuando = `${formatFecha(appointment.fecha, "EEE d 'de' MMMM")} a las ${appointment.hora}`;
 
     return (
         <div
@@ -65,12 +100,74 @@ export function AppointmentCard({ appointment }: AppointmentCardProps) {
                                         : "⏳ Pendiente"}
                     </Badge>
                 </div>
+                {appointment.estado === "cancelada" && appointment.motivo_cancelacion && (
+                    <p className="text-xs text-muted-foreground mt-1 break-words">Motivo: {appointment.motivo_cancelacion}</p>
+                )}
             </div>
             <div className="flex flex-col items-end gap-2">
                 <p className="text-sm font-semibold text-green-600 dark:text-green-400">
                     {formatCLP(appointment.servicio?.precio)}
                 </p>
-                {isPending && (
+                {abierta && !empezo && (
+                    <AlertDialog onOpenChange={(abierto) => { if (!abierto) setMotivo(""); }}>
+                        <AlertDialogTrigger asChild>
+                            <Button size="sm" variant="outline" className="h-8" disabled={isLoading}>
+                                Cancelar
+                            </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                            <AlertDialogHeader>
+                                <AlertDialogTitle>¿Cancelar la cita de {nombreCliente}?</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                    {appointment.servicio?.nombre ?? "Cita"} del {cuando}. El horario queda libre y le enviaremos
+                                    un correo al cliente para que agende otra cita.
+                                </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <div className="space-y-2">
+                                <Label htmlFor={`motivo-${appointment.id}`}>Motivo (opcional, se le enviará al cliente)</Label>
+                                <Textarea
+                                    id={`motivo-${appointment.id}`}
+                                    value={motivo}
+                                    onChange={(e) => setMotivo(e.target.value)}
+                                    maxLength={300}
+                                    rows={3}
+                                />
+                            </div>
+                            <AlertDialogFooter>
+                                <AlertDialogCancel>Volver</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => handleStatusUpdate("cancelada", motivo)}>
+                                    Cancelar cita
+                                </AlertDialogAction>
+                            </AlertDialogFooter>
+                        </AlertDialogContent>
+                    </AlertDialog>
+                )}
+                {corregible && (
+                    <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                            <Button size="sm" variant="link" className="h-auto p-0 text-xs" disabled={isLoading}>
+                                Corregir
+                            </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                            <AlertDialogHeader>
+                                <AlertDialogTitle>
+                                    ¿Cambiar la cita de {nombreCliente} a {otroEstado === "completada" ? "Asistió" : "Ausente"}?
+                                </AlertDialogTitle>
+                                <AlertDialogDescription>
+                                    {otroEstado === "completada"
+                                        ? `Cita del ${cuando}. Si el cliente había dejado una reseña, vuelve a publicarse.`
+                                        : `Cita del ${cuando}. Si el cliente dejó una reseña, se archiva y deja de mostrarse.`}
+                                </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                                <AlertDialogCancel>Volver</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => handleStatusUpdate(otroEstado)}>Cambiar</AlertDialogAction>
+                            </AlertDialogFooter>
+                        </AlertDialogContent>
+                    </AlertDialog>
+                )}
+                {abierta && empezo && (
                     <div className="flex gap-1">
                         <Button
                             size="icon"

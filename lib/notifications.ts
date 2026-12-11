@@ -30,7 +30,7 @@ export async function cargarReserva(idReserva: number) {
   const { data, error } = await supabase
     .from("reserva")
     .select(`
-      id_reserva, id_barberia, estado, fecha_hora_inicio, monto,
+      id_reserva, id_barberia, estado, fecha_hora_inicio, monto, motivo_cancelacion,
       servicio:servicio!reserva_servicio_fkey (nombre),
       sucursal:sucursal!reserva_sucursal_fkey (nombre, slug, direccion, comuna, telefono, zona_horaria),
       profesional:profesional!reserva_profesional_fkey (alias, usuario:usuario!profesional_usuario_fkey (nombre, apellido)),
@@ -122,9 +122,12 @@ export async function notificarCambioReserva(idReserva: number, cambio: "cancela
 
   const { barberia } = info;
   const cancelada = cambio === "cancelada";
+  // Solo lo escribe el personal al cancelar (opcional)
+  const motivo = cancelada ? info.reserva.motivo_cancelacion : null;
   const html = emailLayout(
     cancelada ? "Tu cita fue cancelada" : "Tu cita cambió de hora",
     `<p style="margin:0 0 16px">Hola ${escapeHtml(info.contacto.nombre)}, ${cancelada ? "cancelamos esta cita y el horario quedó libre." : "tu cita tiene una nueva hora."}</p>
+     ${motivo ? `<p style="margin:0 0 16px"><strong>Motivo:</strong> ${escapeHtml(motivo)}</p>` : ""}
      <div style="margin:0 0 20px">${cancelada
        // slug "eliminada-…": la barbería se borró (RPC eliminar_barberia) y ya no tiene página
        ? barberia.slug.startsWith("eliminada-")
