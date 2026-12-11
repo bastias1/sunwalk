@@ -33,10 +33,11 @@ export async function cambiarReservaCliente(supabase: SupabaseClient, idReserva:
     if (error.message.includes("FUERA_DE_PLAZO")) {
       const { data: reserva } = await supabase
         .from("reserva")
-        .select("barberia:barberia!reserva_barberia_fkey (plazo_cancelacion_min)")
+        .select("sucursal:sucursal!reserva_sucursal_fkey (barberia:barberia!sucursal_id_barberia_fkey (plazo_cancelacion_min))")
         .eq("id_reserva", idReserva)
         .maybeSingle();
-      const barberia = one<{ plazo_cancelacion_min: number }>(reserva?.barberia);
+      const sucursal = one<{ barberia: unknown }>(reserva?.sucursal);
+      const barberia = one<{ plazo_cancelacion_min: number }>(sucursal?.barberia);
       const plazo = barberia ? ` Se aceptan cambios hasta ${formatPlazo(barberia.plazo_cancelacion_min)} antes de la cita.` : "";
       return { success: false, error: `Ya no es posible ${nueva ? "cambiar la hora" : "cancelar"} esta cita.${plazo}` };
     }

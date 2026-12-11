@@ -50,7 +50,7 @@ export async function cargarResenaReserva(id: number): Promise<ResenaReserva | n
       .from("reserva")
       .select(`
         id_reserva, id_barberia, estado, fecha_hora_inicio, id_cliente, id_guest,
-        barberia:barberia!reserva_barberia_fkey (slug),
+        sucursal:sucursal!reserva_sucursal_fkey (barberia:barberia!sucursal_id_barberia_fkey (slug)),
         servicio:servicio!reserva_servicio_fkey (nombre),
         profesional:profesional!reserva_profesional_fkey (alias, usuario:usuario!profesional_usuario_fkey (nombre)),
         guest:guest_usuario!reserva_guest_fkey (nombre),
@@ -67,7 +67,8 @@ export async function cargarResenaReserva(id: number): Promise<ResenaReserva | n
   if (!data) return null;
 
   const profesional = one<{ alias: string | null; usuario: unknown }>(data.profesional);
-  const barberia = one<{ slug: string }>(data.barberia);
+  const sucursal = one<{ barberia: unknown }>(data.sucursal);
+  const barberia = one<{ slug: string }>(sucursal?.barberia);
   return {
     tipo: "reserva",
     id: data.id_reserva,
@@ -90,7 +91,7 @@ export async function cargarResenaPedido(id: number): Promise<ResenaPedido | nul
     .from("pedido")
     .select(`
       id_pedido, id_barberia, estado, id_cliente,
-      barberia:barberia!pedido_barberia_fkey (slug),
+      barberia:barberia!pedido_id_barberia_fkey (slug),
       cliente:usuario!pedido_cliente_fkey (nombre),
       detalle_pedido!detalle_pedido_pedido_fkey (id_producto, producto:producto!detalle_pedido_producto_fkey (nombre, imagen_url))
     `)
