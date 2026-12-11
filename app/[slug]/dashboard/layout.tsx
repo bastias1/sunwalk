@@ -18,9 +18,12 @@ export default async function DashboardLayout({
   // Los barberos llegan por invitación del administrador (Equipo).
   const ctx = await requireStaff((await params).slug);
   // Sin el módulo base la suscripción no está vigente: la agenda pública queda cerrada
-  const vigente = suscripcionVigente(await getModulosCached(ctx.barberia.id_barberia));
   // Solo quien tiene agenda propia tiene citas que contar y avisos de reservas
-  const citasHoy = ctx.isProfesional ? await countCitasPorAtenderHoy(ctx.barberia.id_barberia, ctx.userId) : 0;
+  const [modulos, citasHoy] = await Promise.all([
+    getModulosCached(ctx.barberia.id_barberia),
+    ctx.isProfesional ? countCitasPorAtenderHoy(ctx.barberia.id_barberia, ctx.userId) : Promise.resolve(0),
+  ]);
+  const vigente = suscripcionVigente(modulos);
 
   const barber = {
     id: ctx.userId,

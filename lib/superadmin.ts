@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createClient } from "@/utils/supabase/server";
+import { createClient, getUserCached } from "@/utils/supabase/server";
 
 /*
  * Panel de la plataforma (/admin): solo cuentas con usuario.rol = 'superadmin'.
@@ -18,9 +18,9 @@ export interface Superadmin {
 
 /** Superadmin con sesión iniciada, o null. Cacheado por request. */
 export const getSuperadmin = cache(async (): Promise<Superadmin | null> => {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getUserCached();
   if (!user) return null;
+  const supabase = await createClient();
   const { data } = await supabase.from("usuario").select("nombre, rol").eq("id_usuario", user.id).maybeSingle();
   if (data?.rol !== "superadmin") return null;
   return { userId: user.id, email: user.email ?? "", nombre: data.nombre };
@@ -30,8 +30,7 @@ export const getSuperadmin = cache(async (): Promise<Superadmin | null> => {
 export async function requireSuperadmin(): Promise<Superadmin> {
   const admin = await getSuperadmin();
   if (admin) return admin;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getUserCached();
   redirect(user ? "/cuenta" : "/login?next=/admin");
 }
 

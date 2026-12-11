@@ -9,6 +9,8 @@ import { createClient } from "@/utils/supabase/client";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
+import { useBarberia } from "@/components/barberia-provider";
+import { revalidarCacheBarberia } from "@/app/[slug]/dashboard/cache-actions";
 
 interface ProfileFormProps {
   userId: string;
@@ -24,6 +26,7 @@ interface ProfileFormProps {
 }
 
 export function ProfileForm({ userId, barberiaId, isProfesional, initialData }: ProfileFormProps) {
+  const { slug } = useBarberia();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState(initialData);
   const router = useRouter();
@@ -34,30 +37,33 @@ export function ProfileForm({ userId, barberiaId, isProfesional, initialData }: 
     setLoading(true);
 
     try {
-      // Update usuario table
-      const { error: userError } = await supabase
-        .from('usuario')
-        .update({
-          telefono: formData.telefono,
-        })
-        .eq('id_usuario', userId);
-
-      if (userError) throw userError;
-
-      // Update profesional table if user is a barber
-      if (isProfesional && formData.especialidad !== undefined) {
-        const { error: barberError } = await supabase
-          .from('profesional')
+      const tareas = [
+        supabase
+          .from('usuario')
           .update({
-            especialidad: formData.especialidad || null,
+            telefono: formData.telefono,
           })
-          .eq('id_barberia', barberiaId)
-          .eq('id_profesional', userId);
+          .eq('id_usuario', userId),
+      ];
 
-        if (barberError) throw barberError;
+      if (isProfesional && formData.especialidad !== undefined) {
+        tareas.push(
+          supabase
+            .from('profesional')
+            .update({
+              especialidad: formData.especialidad || null,
+            })
+            .eq('id_barberia', barberiaId)
+            .eq('id_profesional', userId)
+        );
       }
 
+      const resultados = await Promise.all(tareas);
+      const fallo = resultados.find((r) => r.error);
+      if (fallo?.error) throw fallo.error;
+
       toast.success('Perfil actualizado correctamente');
+      if (isProfesional) void revalidarCacheBarberia(slug, ["home"]);
       router.refresh();
     } catch (error) {
       console.error('Error updating profile:', error);

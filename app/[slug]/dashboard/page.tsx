@@ -5,10 +5,7 @@ import { AppointmentsListLoading } from "@/components/dashboard/loading-skeleton
 import { getTodayAppointments } from "@/lib/services/dashboard-service";
 import { requireStaff, type StaffContext } from "@/lib/staff-context";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Calendar, Clock, User } from "lucide-react";
-import { format } from "date-fns";
-import { es } from "date-fns/locale";
+import { Calendar } from "lucide-react";
 import { AppointmentCard } from "@/components/dashboard/appointment-card";
 
 async function TodayAppointments({ ctx }: { ctx: StaffContext }) {

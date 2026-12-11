@@ -64,7 +64,7 @@ export function ImagenInput({
       <Label>{label}</Label>
       <div className={`h-28 rounded-lg border flex items-center justify-center p-3 ${fondo === "claro" ? "bg-white" : "bg-zinc-950"}`}>
         {value ? (
-          <img src={value} alt={label} className="max-h-full max-w-full object-contain" />
+          <img src={value} alt={label} loading="lazy" decoding="async" className="max-h-full max-w-full object-contain" />
         ) : (
           <span className={`text-xs ${fondo === "claro" ? "text-zinc-500" : "text-zinc-400"}`}>{vacio}</span>
         )}

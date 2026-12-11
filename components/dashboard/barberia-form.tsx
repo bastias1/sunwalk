@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { createClient } from "@/utils/supabase/client";
 import { ImagenInput, subirImagen } from "@/components/dashboard/imagen-input";
 import type { Barberia } from "@/lib/barberia";
+import { revalidarCacheBarberia } from "@/app/[slug]/dashboard/cache-actions";
 
 const MAX_GALERIA = 12;
 
@@ -45,14 +46,19 @@ export function BarberiaForm({ barberia }: { barberia: Barberia }) {
     }
 
     setSubiendoGaleria(true);
+    const seleccionados = Array.from(files).slice(0, disponibles);
+    const resultados = await Promise.allSettled(
+      seleccionados.map((file) => subirImagen(barberia.id_barberia, "galeria", file))
+    );
     const nuevas: string[] = [];
-    for (const file of Array.from(files).slice(0, disponibles)) {
-      try {
-        nuevas.push(await subirImagen(barberia.id_barberia, "galeria", file));
-      } catch (error) {
-        toast.error(`${file.name}: ${error instanceof Error ? error.message : "no se pudo subir"}`);
+    resultados.forEach((res, i) => {
+      if (res.status === "fulfilled") {
+        nuevas.push(res.value);
+      } else {
+        const msg = res.reason instanceof Error ? res.reason.message : "no se pudo subir";
+        toast.error(`${seleccionados[i].name}: ${msg}`);
       }
-    }
+    });
     setGaleria((prev) => [...prev, ...nuevas]);
     setSubiendoGaleria(false);
     if (galeriaRef.current) galeriaRef.current.value = "";
@@ -99,6 +105,7 @@ export function BarberiaForm({ barberia }: { barberia: Barberia }) {
     }
 
     toast.success("Cambios guardados");
+    await revalidarCacheBarberia(barberia.slug, ["barberia"]);
     router.refresh();
   };
 
@@ -188,7 +195,7 @@ export function BarberiaForm({ barberia }: { barberia: Barberia }) {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {galeria.map((url) => (
                 <div key={url} className="relative aspect-square rounded-lg overflow-hidden border group">
-                  <img src={url} alt="Trabajo" className="h-full w-full object-cover" />
+                  <img src={url} alt="Trabajo" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                   <Button
                     type="button"
                     variant="destructive"

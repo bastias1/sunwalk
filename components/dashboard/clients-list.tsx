@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -9,13 +10,15 @@ import { ClientDetailDialog } from "@/components/dashboard/client-detail-dialog"
 import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { Ban, ChevronDown, ChevronUp, ChevronsUpDown, Search, Users } from "lucide-react";
-import {
-  Area,
-  AreaChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-} from "recharts";
+
+const ClientsSparkline = dynamic(
+  () => import("@/components/dashboard/clients-charts").then((m) => m.ClientsSparkline),
+  { ssr: false }
+);
+const AttendanceAreaChart = dynamic(
+  () => import("@/components/dashboard/clients-charts").then((m) => m.AttendanceAreaChart),
+  { ssr: false }
+);
 
 interface ClientsListProps {
   clients: ClientStat[];
@@ -49,21 +52,6 @@ function AttendanceBadge({ percentage }: { percentage: number | null }) {
     <Badge className="bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50">
       {percentage}%
     </Badge>
-  );
-}
-
-function AttendanceTooltip({ active, payload, label }: { active?: boolean; payload?: { dataKey: string; value: number; color: string }[]; label?: string }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="rounded-lg border bg-popover text-popover-foreground shadow-sm p-2 text-xs">
-      <p className="font-medium mb-1">{label}</p>
-      {payload.map((entry) => (
-        <div key={entry.dataKey} className="flex items-center gap-1.5">
-          <span style={{ color: entry.color }}>●</span>
-          <span>Asistencia: {entry.value}%</span>
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -169,19 +157,30 @@ export function ClientsList({ clients: initialClients, monthlyStats, barberId }:
     });
   }, [filtered, sortCol, sortDir]);
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const lastMonthDate = new Date();
-  lastMonthDate.setMonth(lastMonthDate.getMonth() - 1);
-  const lastMonth = lastMonthDate.toISOString().slice(0, 7);
+  const { newThisMonth, activeThisMonth, blockedCount, pctChange } = useMemo(() => {
+    const now = new Date();
+    const currentMonth = now.toISOString().slice(0, 7);
+    const lastMonthDate = new Date(now);
+    lastMonthDate.setMonth(lastMonthDate.getMonth() - 1);
+    const lastMonth = lastMonthDate.toISOString().slice(0, 7);
 
-  const newThisMonth = initialClients.filter((c) => c.primera_visita?.startsWith(currentMonth)).length;
-  const newLastMonth = initialClients.filter((c) => c.primera_visita?.startsWith(lastMonth)).length;
-  const activeThisMonth = initialClients.filter((c) => c.ultima_visita?.startsWith(currentMonth)).length;
-  const blockedCount = initialClients.filter((c) => c.bloqueado).length;
-
-  const pctChange = newLastMonth > 0
-    ? Math.round(((newThisMonth - newLastMonth) / newLastMonth) * 100)
-    : null;
+    let nuevos = 0;
+    let mesAnterior = 0;
+    let activos = 0;
+    let bloqueados = 0;
+    for (const c of initialClients) {
+      if (c.primera_visita?.startsWith(currentMonth)) nuevos++;
+      if (c.primera_visita?.startsWith(lastMonth)) mesAnterior++;
+      if (c.ultima_visita?.startsWith(currentMonth)) activos++;
+      if (c.bloqueado) bloqueados++;
+    }
+    return {
+      newThisMonth: nuevos,
+      activeThisMonth: activos,
+      blockedCount: bloqueados,
+      pctChange: mesAnterior > 0 ? Math.round(((nuevos - mesAnterior) / mesAnterior) * 100) : null,
+    };
+  }, [initialClients]);
 
   const sparklineData = useMemo(() => {
     const now = new Date();
@@ -247,25 +246,8 @@ export function ClientsList({ clients: initialClients, monthlyStats, barberId }:
 
             {/* Sparkline */}
             {sparklineData.some((d) => d.count > 0) && (
-              <div className="mt-3 -mx-2">
-                <ResponsiveContainer width="100%" height={48}>
-                  <AreaChart data={sparklineData} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="gradNuevos" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <Area
-                      type="monotone"
-                      dataKey="count"
-                      stroke="#3b82f6"
-                      strokeWidth={1.5}
-                      fill="url(#gradNuevos)"
-                      dot={false}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+              <div className="mt-3 -mx-2 h-12">
+                <ClientsSparkline data={sparklineData} />
               </div>
             )}
 
@@ -298,33 +280,8 @@ export function ClientsList({ clients: initialClients, monthlyStats, barberId }:
             </p>
           </div>
           {hasChartData ? (
-            <div className="pt-8">
-              <ResponsiveContainer width="100%" height={140}>
-                <AreaChart data={chartData} margin={{ top: 0, right: 8, left: 8, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="gradAsistencia" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#22c55e" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis
-                    dataKey="month"
-                    tick={{ fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip content={<AttendanceTooltip />} />
-                  <Area
-                    type="monotone"
-                    dataKey="asistencia"
-                    stroke="#22c55e"
-                    strokeWidth={2}
-                    fill="url(#gradAsistencia)"
-                    dot={false}
-                    activeDot={{ r: 4 }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+            <div className="pt-8 h-[172px]">
+              <AttendanceAreaChart data={chartData} />
             </div>
           ) : (
             <div className="h-[180px] flex items-center justify-center text-sm text-muted-foreground">

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MercadoPagoConfig, MPPaymentError, Order, type Payment } from "mercadopago";
 import { notificarPedidoPagado, notificarStockBajo, notificarSuscripcion } from "./notifications";
+import { CACHE_TAGS, invalidarTags } from "./cache-publico";
 
 type OrderResponse = Awaited<ReturnType<Order["get"]>>;
 type PaymentResponse = Awaited<ReturnType<Payment["get"]>>;
@@ -158,8 +159,13 @@ export async function registrarPago(supabase: SupabaseClient, p: PagoNuevo): Pro
     return false;
   }
   if (p.concepto === "pedido" && p.estado === "aprobado") {
-    await notificarStockBajo(p.idBarberia).catch((e) => console.error("Error en alerta de stock:", e));
-    if (cambio && p.idPedido) await notificarPedidoPagado(p.idPedido).catch((e) => console.error("Error en comprobante:", e));
+    invalidarTags(CACHE_TAGS.barberiaProductos(p.idBarberia), CACHE_TAGS.barberiaHome(p.idBarberia));
+    await Promise.all([
+      notificarStockBajo(p.idBarberia).catch((e) => console.error("Error en alerta de stock:", e)),
+      cambio && p.idPedido
+        ? notificarPedidoPagado(p.idPedido).catch((e) => console.error("Error en comprobante:", e))
+        : Promise.resolve(),
+    ]);
   }
   if (p.concepto === "suscripcion" && p.estado === "rechazado" && cambio) {
     await notificarSuscripcion(p.idBarberia, "cobro_rechazado").catch((e) => console.error("Error en aviso de cobro:", e));

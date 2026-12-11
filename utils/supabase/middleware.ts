@@ -2,7 +2,50 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { opcionesCookie, RECORDAR_COOKIE, sesionPersistente } from '@/lib/sesion'
 
+// Rutas sin sesión de usuario (webhooks, crons, lectura pública) que no necesitan refrescar auth
+function esRutaSinSesion(pathname: string, method: string): boolean {
+  if (pathname.startsWith('/api/webhooks/')) return true
+  if (
+    pathname === '/api/recordatorios' ||
+    pathname === '/api/google-calendar/sincronizar' ||
+    pathname === '/api/suscripciones/avisos'
+  ) {
+    return true
+  }
+  if (pathname === '/api/reviews' && method === 'GET') return true
+  return false
+}
+
+function tieneCookieAuth(request: NextRequest): boolean {
+  return request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith('sb-') && c.name.includes('-auth-token'))
+}
+
 export async function updateSession(request: NextRequest) {
+  const { pathname, search } = request.nextUrl
+
+  if (esRutaSinSesion(pathname, request.method)) {
+    return NextResponse.next({ request })
+  }
+
+  const dashboard = pathname.match(/^\/([^/]+)\/dashboard(\/|$)/)
+  const esProtegida = Boolean(dashboard || /^\/admin(\/|$)/.test(pathname))
+
+  // Sin cookie de sesión de Supabase: evitar instanciar el cliente y llamar a Auth en cada visita pública
+  if (!tieneCookieAuth(request)) {
+    if (esProtegida) {
+      const login = request.nextUrl.clone()
+      login.pathname = '/login'
+      login.search = new URLSearchParams({
+        ...(dashboard ? { barberia: dashboard[1] } : {}),
+        next: pathname + search,
+      }).toString()
+      return NextResponse.redirect(login)
+    }
+    return NextResponse.next({ request })
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   })
@@ -35,9 +78,7 @@ export async function updateSession(request: NextRequest) {
 
   // Sin sesión en un dashboard o en /admin: al login conservando la página pedida
   // (las páginas solo conocen el slug, no la ruta completa)
-  const { pathname, search } = request.nextUrl
-  const dashboard = pathname.match(/^\/([^/]+)\/dashboard(\/|$)/)
-  if (!user && (dashboard || /^\/admin(\/|$)/.test(pathname))) {
+  if (!user && esProtegida) {
     const login = request.nextUrl.clone()
     login.pathname = '/login'
     login.search = new URLSearchParams({ ...(dashboard ? { barberia: dashboard[1] } : {}), next: pathname + search }).toString()

@@ -27,19 +27,20 @@ export async function GET(request: NextRequest) {
     const { data: idSecreto, error: errToken } = await admin.rpc("gcal_guardar_token", { p_usuario: userId, p_token: refreshToken });
     if (errToken) throw errToken;
     const ahora = new Date().toISOString();
-    const { error: errVinculo } = await admin.from("calendario_google").upsert({
-      id_usuario: userId, email_google: email, id_secreto: idSecreto as string,
-      conectado_at: ahora, ultimo_error: null, ultimo_error_at: null,
-    });
+    const [{ error: errVinculo }, { data: reservas, error: errReservas }] = await Promise.all([
+      admin.from("calendario_google").upsert({
+        id_usuario: userId, email_google: email, id_secreto: idSecreto as string,
+        conectado_at: ahora, ultimo_error: null, ultimo_error_at: null,
+      }),
+      // Backfill: desde hoy (Santiago), todo estado salvo cancelada (como el trigger, sin mirar el módulo: el worker salta las barberías sin él)
+      todasLasFilas(() => admin.from("reserva")
+        .select("id_reserva, id_barberia")
+        .eq("id_profesional", userId)
+        .neq("estado", "cancelada")
+        .gte("fecha_hora_inicio", fromZoned(todayIn(), "00:00").toISOString())
+        .order("id_reserva")),
+    ]);
     if (errVinculo) throw errVinculo;
-
-    // Backfill: desde hoy (Santiago), todo estado salvo cancelada (como el trigger, sin mirar el módulo: el worker salta las barberías sin él)
-    const { data: reservas, error: errReservas } = await todasLasFilas(() => admin.from("reserva")
-      .select("id_reserva, id_barberia")
-      .eq("id_profesional", userId)
-      .neq("estado", "cancelada")
-      .gte("fecha_hora_inicio", fromZoned(todayIn(), "00:00").toISOString())
-      .order("id_reserva"));
     if (errReservas) throw errReservas;
     const filas = reservas.map((r) => ({
       id_reserva: r.id_reserva as number, id_barberia: r.id_barberia as string, id_usuario: userId,

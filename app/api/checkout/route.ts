@@ -1,5 +1,6 @@
 import { createClient } from "@/utils/supabase/server";
-import { getBarberiaBySlug, getSucursales } from "@/lib/barberia";
+import { getSucursales } from "@/lib/barberia";
+import { getAceptaPagosPublicoCached, getBarberiaPublicaCached } from "@/lib/cache-publico";
 
 interface CheckoutItem {
     id: number;
@@ -10,11 +11,13 @@ interface CheckoutItem {
 
 export async function POST(request: Request) {
     try {
-        const body = await request.json();
-        const supabase = await createClient();
+        const [body, supabase] = await Promise.all([request.json(), createClient()]);
 
-        // 1. Get User
-        const { data: { user } } = await supabase.auth.getUser();
+        // 1. Get User & Barberia in parallel
+        const [{ data: { user } }, barberia] = await Promise.all([
+            supabase.auth.getUser(),
+            getBarberiaPublicaCached(String(body.barberia ?? '')),
+        ]);
 
         if (!user) {
             return Response.json({ error: 'Unauthorized' }, { status: 401 });
@@ -25,13 +28,12 @@ export async function POST(request: Request) {
             return Response.json({ error: 'El carrito está vacío' }, { status: 400 });
         }
 
-        const barberia = await getBarberiaBySlug(supabase, String(body.barberia ?? ''));
         if (!barberia) {
             return Response.json({ error: 'Barbería no encontrada' }, { status: 404 });
         }
         const idBarberia = barberia.id_barberia;
         // No se crea el pedido (que reserva stock) si la barbería no puede cobrar
-        const { data: aceptaPagos } = await supabase.rpc('barberia_acepta_pagos', { p_barberia: idBarberia });
+        const aceptaPagos = await getAceptaPagosPublicoCached(idBarberia);
         if (!aceptaPagos) {
             return Response.json({ error: 'Esta barbería aún no habilita pagos en línea.' }, { status: 409 });
         }
@@ -40,13 +42,14 @@ export async function POST(request: Request) {
             return Response.json({ error: 'Falta la dirección de despacho' }, { status: 400 });
         }
 
-        // Quien compra queda como cliente de la barbería (no toca membresías existentes)
-        await supabase
-            .from('usuario_barberia')
-            .upsert({ id_usuario: user.id, id_barberia: idBarberia, rol: 'cliente' }, { onConflict: 'id_usuario,id_barberia', ignoreDuplicates: true });
-
-        // Los retiros se hacen en la sucursal principal
-        const sucursal = despacho ? null : (await getSucursales(supabase, idBarberia))[0];
+        // Quien compra queda como cliente de la barbería + sucursal principal para retiros en paralelo
+        const [, sucursales] = await Promise.all([
+            supabase
+                .from('usuario_barberia')
+                .upsert({ id_usuario: user.id, id_barberia: idBarberia, rol: 'cliente' }, { onConflict: 'id_usuario,id_barberia', ignoreDuplicates: true }),
+            despacho ? Promise.resolve([]) : getSucursales(supabase, idBarberia),
+        ]);
+        const sucursal = sucursales[0] ?? null;
 
         // 2. Create order (monto_total y estado_pago los manejan los triggers)
         const { data: pedido, error: pedidoError } = await supabase

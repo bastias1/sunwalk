@@ -1,9 +1,11 @@
 import { ReviewsTable } from "@/components/dashboard/reviews/reviews-table";
 import { Separator } from "@/components/ui/separator";
 import { requireStaff } from "@/lib/staff-context";
+import { getResenasPublicasCached } from "@/lib/cache-publico";
 
 export default async function ReviewsPage({ params }: { params: Promise<{ slug: string }> }) {
     const ctx = await requireStaff((await params).slug);
+    const initialReviews = await getResenasPublicasCached(ctx.barberia.id_barberia, 200);
 
     return (
         <div className="space-y-6">
@@ -15,7 +17,7 @@ export default async function ReviewsPage({ params }: { params: Promise<{ slug: 
             </div>
             <Separator />
             {/* Por RLS solo un administrador puede eliminar reseñas */}
-            <ReviewsTable canDelete={ctx.isAdmin} />
+            <ReviewsTable canDelete={ctx.isAdmin} initialReviews={initialReviews} />
         </div>
     );
 }

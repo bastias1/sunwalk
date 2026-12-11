@@ -22,18 +22,19 @@ import {
     AlertDialogFooter,
     AlertDialogHeader,
     AlertDialogTitle,
-    AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import type { PublicReview } from "@/components/reviews/review-card";
 
 interface ReviewsTableProps {
     canDelete: boolean;
+    initialReviews?: PublicReview[];
 }
 
-export function ReviewsTable({ canDelete }: ReviewsTableProps) {
+export function ReviewsTable({ canDelete, initialReviews }: ReviewsTableProps) {
     const { slug } = useBarberia();
-    const [reviews, setReviews] = useState<PublicReview[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [reviews, setReviews] = useState<PublicReview[]>(initialReviews ?? []);
+    const [loading, setLoading] = useState(initialReviews === undefined);
+    const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
     const [deletingId, setDeletingId] = useState<number | null>(null);
 
     const fetchReviews = async () => {
@@ -52,7 +53,8 @@ export function ReviewsTable({ canDelete }: ReviewsTableProps) {
     };
 
     useEffect(() => {
-        fetchReviews();
+        if (initialReviews === undefined) fetchReviews();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const handleDelete = async (id: number) => {
@@ -67,7 +69,8 @@ export function ReviewsTable({ canDelete }: ReviewsTableProps) {
             }
 
             toast.success("Reseña eliminada correctamente");
-            fetchReviews();
+            setReviews((prev) => prev.filter((r) => r.id !== id));
+            setConfirmDeleteId(null);
         } catch (error) {
             console.error("Error deleting review:", error);
             toast.error("Error al eliminar la reseña");
@@ -125,34 +128,15 @@ export function ReviewsTable({ canDelete }: ReviewsTableProps) {
                                 </TableCell>
                                 {canDelete && (
                                 <TableCell className="text-right">
-                                    <AlertDialog>
-                                        <AlertDialogTrigger asChild>
-                                            <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive hover:bg-destructive/10">
-                                                <Trash2 className="h-4 w-4" />
-                                            </Button>
-                                        </AlertDialogTrigger>
-                                        <AlertDialogContent>
-                                            <AlertDialogHeader>
-                                                <AlertDialogTitle>¿Estás seguro?</AlertDialogTitle>
-                                                <AlertDialogDescription>
-                                                    Esta acción no se puede deshacer. La reseña será eliminada permanentemente.
-                                                </AlertDialogDescription>
-                                            </AlertDialogHeader>
-                                            <AlertDialogFooter>
-                                                <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                                                <AlertDialogAction
-                                                    onClick={() => handleDelete(review.id)}
-                                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                                >
-                                                    {deletingId === review.id ? (
-                                                        <Loader2 className="h-4 w-4 animate-spin" />
-                                                    ) : (
-                                                        "Eliminar"
-                                                    )}
-                                                </AlertDialogAction>
-                                            </AlertDialogFooter>
-                                        </AlertDialogContent>
-                                    </AlertDialog>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label={`Eliminar reseña de ${review.autor}`}
+                                        className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                                        onClick={() => setConfirmDeleteId(review.id)}
+                                    >
+                                        <Trash2 className="h-4 w-4" />
+                                    </Button>
                                 </TableCell>
                                 )}
                             </TableRow>
@@ -160,6 +144,32 @@ export function ReviewsTable({ canDelete }: ReviewsTableProps) {
                     )}
                 </TableBody>
             </Table>
+
+            {canDelete && (
+                <AlertDialog open={confirmDeleteId !== null} onOpenChange={(open) => { if (!open) setConfirmDeleteId(null); }}>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>¿Estás seguro?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                Esta acción no se puede deshacer. La reseña será eliminada permanentemente.
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                            <AlertDialogAction
+                                onClick={() => confirmDeleteId !== null && handleDelete(confirmDeleteId)}
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            >
+                                {deletingId !== null ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                    "Eliminar"
+                                )}
+                            </AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+            )}
         </div>
     );
 }

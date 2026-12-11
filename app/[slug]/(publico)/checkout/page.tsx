@@ -29,12 +29,10 @@ const sinSuscripcion = () => () => {};
 export default function CheckoutPage() {
   const { slug } = useBarberia();
   const aceptaPagos = useAceptaPagos();
-  const { items: cart } = useBarberiaCart();
+  const { items: cart, total } = useBarberiaCart();
   const router = useRouter();
   const loginUrl = `/login?barberia=${slug}&next=/${slug}/checkout`;
   const supabase = createClient();
-
-  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   // State
   const [deliveryMethod, setDeliveryMethod] = useState<'retiro' | 'despacho'>('retiro');
@@ -56,24 +54,37 @@ export default function CheckoutPage() {
     telefono: ''
   });
 
-  // Fetch Addresses
+  // Verifica sesión al montar; las direcciones solo se consultan si elige despacho
+  const [userId, setUserId] = useState<string | null>(null);
+  const [addressesLoaded, setAddressesLoaded] = useState(false);
+
   useEffect(() => {
-    const fetchAddresses = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+    let activo = true;
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!activo) return;
       if (!user) {
         router.push(loginUrl);
         return;
       }
-
-      const { data } = await supabase
-        .from('direccion_usuario')
-        .select('id:id_direccion, calle, ciudad, comuna, telefono, nombre_etiqueta, depto, region')
-        .eq('id_usuario', user.id);
-
-      if (data) setAddresses(data);
-    };
-    fetchAddresses();
+      setUserId(user.id);
+    });
+    return () => { activo = false; };
   }, [router, supabase, loginUrl]);
+
+  useEffect(() => {
+    if (deliveryMethod !== 'despacho' || !userId || addressesLoaded) return;
+    let activo = true;
+    supabase
+      .from('direccion_usuario')
+      .select('id:id_direccion, calle, ciudad, comuna, telefono, nombre_etiqueta, depto, region')
+      .eq('id_usuario', userId)
+      .then(({ data }) => {
+        if (!activo) return;
+        if (data) setAddresses(data);
+        setAddressesLoaded(true);
+      });
+    return () => { activo = false; };
+  }, [deliveryMethod, userId, addressesLoaded, supabase]);
 
   const handleSaveAddress = async () => {
     setIsLoading(true);
@@ -330,6 +341,7 @@ export default function CheckoutPage() {
                         src={item.image || '/placeholder.svg'}
                         alt={item.name}
                         fill
+                        sizes="64px"
                         className="object-cover"
                       />
                     </div>

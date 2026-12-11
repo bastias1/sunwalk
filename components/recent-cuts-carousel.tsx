@@ -31,6 +31,8 @@ export function RecentCutsCarousel({ imagenes }: { imagenes: string[] }) {
                 <img
                   src={src}
                   alt={`Corte reciente ${index + 1}`}
+                  loading={index === 0 ? "eager" : "lazy"}
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
               </div>

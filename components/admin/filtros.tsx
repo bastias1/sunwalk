@@ -4,17 +4,19 @@
 // El estado vive en la URL: el Server Component filtra con los mismos parámetros.
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { es } from "date-fns/locale";
 import { ArrowDown, ArrowUp, ArrowUpDown, CalendarIcon, Check, CirclePlus, ListFilter, X } from "lucide-react";
 import type { DateRange } from "react-day-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { formatFecha, localDateString } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
+
+const Calendar = dynamic(() => import("@/components/ui/calendar").then((m) => m.Calendar), { ssr: false });
 
 /** Cambia parámetros de la URL y vuelve a la primera página. `null` borra el parámetro. */
 function useParametros() {

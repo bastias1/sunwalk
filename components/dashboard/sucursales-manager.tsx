@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, Loader2, MapPin, Pencil, Plus } from "lucide-react";
+import { revalidarCacheBarberia } from "@/app/[slug]/dashboard/cache-actions";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -153,6 +154,7 @@ export function SucursalesManager({
       : [...sucursales, data]);
     setDialogOpen(false);
     toast.success(editando ? "Sucursal actualizada" : "Sucursal creada");
+    void revalidarCacheBarberia(barberia.slug, ["barberia"]);
     router.refresh();
   };
 
@@ -166,6 +168,7 @@ export function SucursalesManager({
     }
     setSucursales(sucursales.map((x) => (x.id_sucursal === s.id_sucursal ? { ...x, activa } : x)));
     toast.success(activa ? `${s.nombre} está activa` : `${s.nombre} ya no recibe reservas`);
+    void revalidarCacheBarberia(barberia.slug, ["barberia"]);
     router.refresh();
   };
 
@@ -182,6 +185,7 @@ export function SucursalesManager({
     }
     setAsignaciones([...asignaciones, { id_profesional: b.id, id_sucursal: s.id_sucursal }]);
     toast.success(`${b.nombre} atiende en ${s.nombre}`);
+    void revalidarCacheBarberia(barberia.slug, ["home"]);
   };
 
   // Al quitarlo, la base desactiva sus horarios en esa sucursal
@@ -204,6 +208,7 @@ export function SucursalesManager({
     }
     setAsignaciones(asignaciones.filter((a) => !(a.id_sucursal === s.id_sucursal && a.id_profesional === b.id)));
     toast.success(`${b.nombre} ya no atiende en ${s.nombre}`);
+    void revalidarCacheBarberia(barberia.slug, ["home"]);
   };
 
   return (

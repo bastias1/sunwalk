@@ -1,5 +1,6 @@
 import type { createServiceRoleClient } from "@/utils/supabase/service-role";
 import { guardarTokens, renovarTokens } from "./mercadopago-oauth";
+import { CACHE_TAGS, invalidarTags } from "./cache-publico";
 
 type Admin = ReturnType<typeof createServiceRoleClient>;
 
@@ -14,10 +15,11 @@ export class SinMercadoPago extends Error {
 }
 
 async function leerTokens(admin: Admin, idBarberia: string) {
-  const { data: fila } = await admin.from("barberia_mercadopago").select("estado, expira_at").eq("id_barberia", idBarberia).maybeSingle();
-  if (!fila || fila.estado !== "conectada") throw new SinMercadoPago();
-  const { data: secreto } = await admin.rpc("mp_token", { p_barberia: idBarberia });
-  if (!secreto) throw new SinMercadoPago();
+  const [{ data: fila }, { data: secreto }] = await Promise.all([
+    admin.from("barberia_mercadopago").select("estado, expira_at").eq("id_barberia", idBarberia).maybeSingle(),
+    admin.rpc("mp_token", { p_barberia: idBarberia }),
+  ]);
+  if (!fila || fila.estado !== "conectada" || !secreto) throw new SinMercadoPago();
   const t = JSON.parse(secreto as string) as { access_token: string; refresh_token: string };
   return { access: t.access_token, refresh: t.refresh_token, expira: new Date(fila.expira_at).getTime() };
 }
@@ -43,10 +45,12 @@ export async function tokenBarberia(admin: Admin, idBarberia: string): Promise<s
 
   try {
     const nuevos = await renovarTokens(actual.refresh);
-    await guardarTokens(admin, idBarberia, nuevos);
-    await admin.from("barberia_mercadopago")
-      .update({ expira_at: nuevos.expiraAt.toISOString(), ultimo_error: null })
-      .eq("id_barberia", idBarberia);
+    await Promise.all([
+      guardarTokens(admin, idBarberia, nuevos),
+      admin.from("barberia_mercadopago")
+        .update({ expira_at: nuevos.expiraAt.toISOString(), ultimo_error: null })
+        .eq("id_barberia", idBarberia),
+    ]);
     return nuevos.accessToken;
   } catch (error) {
     // El refresh token rota: si otro pago renovó a la vez, el nuestro ya no sirve pero el guardado sí
@@ -60,6 +64,7 @@ export async function tokenBarberia(admin: Admin, idBarberia: string): Promise<s
     await admin.from("barberia_mercadopago")
       .update({ estado: "desconectada", ultimo_error: "Mercado Pago rechazó la renovación: hay que volver a conectar la cuenta" })
       .eq("id_barberia", idBarberia);
+    invalidarTags(CACHE_TAGS.barberiaPagos(idBarberia));
     throw new SinMercadoPago();
   }
 }

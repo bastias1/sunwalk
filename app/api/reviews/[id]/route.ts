@@ -1,6 +1,7 @@
 import { createClient } from "@/utils/supabase/server";
 import { NextResponse } from "next/server";
 import { getStaffContext } from "@/lib/staff-context";
+import { CACHE_TAGS, invalidarTags } from "@/lib/cache-publico";
 
 export async function DELETE(
     request: Request,
@@ -36,6 +37,7 @@ export async function DELETE(
             return NextResponse.json({ error: "Reseña no encontrada" }, { status: 404 });
         }
 
+        invalidarTags(CACHE_TAGS.barberiaReviews(ctx.barberia.id_barberia), CACHE_TAGS.barberiaHome(ctx.barberia.id_barberia));
         return NextResponse.json({ message: "Review deleted successfully" });
     } catch (error) {
         console.error("Error in DELETE /api/reviews/[id]:", error);

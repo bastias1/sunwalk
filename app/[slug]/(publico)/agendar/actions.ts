@@ -1,7 +1,9 @@
 'use server'
 
+import { after } from "next/server";
 import { createClient } from "@/utils/supabase/server";
-import { getBarberiaBySlug, getSucursales, DEFAULT_TZ } from "@/lib/barberia";
+import { getBarberiaCached } from "@/lib/barberia-server";
+import { getSucursales, DEFAULT_TZ } from "@/lib/barberia";
 import { fromZoned } from "@/lib/datetime";
 import { notificarReservaCreada } from "@/lib/notifications";
 import { VERSION_POLITICA } from "@/lib/plataforma";
@@ -28,8 +30,10 @@ export type CrearReservaResult =
   | { success: false; error: string; horarioTomado?: boolean };
 
 export async function crearReserva(input: CrearReservaInput): Promise<CrearReservaResult> {
-  const supabase = await createClient();
-  const barberia = await getBarberiaBySlug(supabase, input.slug);
+  const [supabase, barberia] = await Promise.all([
+    createClient(),
+    getBarberiaCached(input.slug),
+  ]);
   if (!barberia) {
     return { success: false, error: "Barbería no encontrada" };
   }
@@ -78,7 +82,17 @@ export async function crearReserva(input: CrearReservaInput): Promise<CrearReser
     return { success: false, error: "No se pudo crear la reserva" };
   }
 
-  await notificarReservaCreada(idReserva as number);
+  // El correo sale en segundo plano sin bloquear la confirmación ni romper una reserva ya guardada
+  const reservaId = idReserva as number;
+  const enviarAviso = () =>
+    notificarReservaCreada(reservaId).catch((e) =>
+      console.error("[agendar] Error enviando correo de confirmación:", e)
+    );
+  try {
+    after(enviarAviso);
+  } catch {
+    void enviarAviso();
+  }
 
-  return { success: true, idReserva: idReserva as number };
+  return { success: true, idReserva: reservaId };
 }

@@ -19,9 +19,7 @@ const clp = (n: number) => `$${n.toLocaleString("es-CL")}`;
 
 export function CartClient({ products }: CartClientProps) {
     const href = useBarberiaHref();
-    const { items: cart, removeItem, updateQuantity } = useBarberiaCart();
-
-    const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const { items: cart, total, removeItem, updateQuantity } = useBarberiaCart();
 
     if (cart.length === 0)
         return (

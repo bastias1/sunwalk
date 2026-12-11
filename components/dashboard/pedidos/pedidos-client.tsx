@@ -367,6 +367,7 @@ export function PedidosClient({ initialOrders, totalPages, currentPage, totalOrd
                                                                                     src={detalle.producto.imagen_url}
                                                                                     alt={detalle.producto.nombre}
                                                                                     fill
+                                                                                    sizes="48px"
                                                                                     className="object-cover"
                                                                                 />
                                                                             ) : (

@@ -1,4 +1,4 @@
-import { getDashboardStats } from "@/lib/services/dashboard-service";
+import { getQuickDashboardStats } from "@/lib/services/dashboard-service";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { STAT_ICONS, type StatItem } from "./stat-icons";
 import { StatsCarousel } from "./stats-carousel";
@@ -6,7 +6,7 @@ import { formatCLP } from "@/lib/datetime";
 import type { StaffContext } from "@/lib/staff-context";
 
 export async function QuickStats({ ctx }: { ctx: StaffContext }) {
-  const stats = await getDashboardStats(ctx.barberia.id_barberia, ctx.userId);
+  const stats = await getQuickDashboardStats(ctx.barberia.id_barberia, ctx.userId);
 
   const statsData: StatItem[] = [
     {

@@ -1,25 +1,41 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Loader2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AparienciaDiseno } from "@/components/dashboard/apariencia-diseno";
 import { AparienciaSecciones } from "@/components/dashboard/apariencia-secciones";
-import { AparienciaTema } from "@/components/dashboard/apariencia-tema";
 import { VistaPrevia } from "@/components/dashboard/apariencia-vista-previa";
 import { createClient } from "@/utils/supabase/client";
 import { aparienciaPorDefecto, type Apariencia } from "@/lib/apariencia";
+import { revalidarCacheBarberia } from "@/app/[slug]/dashboard/cache-actions";
+
+const TabCargando = () => (
+  <div className="flex justify-center py-8">
+    <Loader2 className="size-5 animate-spin text-muted-foreground" aria-hidden="true" />
+  </div>
+);
+
+const AparienciaDiseno = dynamic(
+  () => import("@/components/dashboard/apariencia-diseno").then((m) => m.AparienciaDiseno),
+  { loading: TabCargando }
+);
+const AparienciaTema = dynamic(
+  () => import("@/components/dashboard/apariencia-tema").then((m) => m.AparienciaTema),
+  { loading: TabCargando }
+);
 
 export function AparienciaEditor({ idBarberia, slug, inicial }: { idBarberia: string; slug: string; inicial: Apariencia }) {
   const router = useRouter();
   const [apariencia, setApariencia] = useState(inicial);
   const [guardada, setGuardada] = useState(inicial);
   const [guardando, setGuardando] = useState(false);
-  const sinCambios = JSON.stringify(apariencia) === JSON.stringify(guardada);
+  const guardadaJson = useMemo(() => JSON.stringify(guardada), [guardada]);
+  const sinCambios = useMemo(() => JSON.stringify(apariencia) === guardadaJson, [apariencia, guardadaJson]);
 
   const guardar = async () => {
     setGuardando(true);
@@ -38,6 +54,7 @@ export function AparienciaEditor({ idBarberia, slug, inicial }: { idBarberia: st
     }
     setGuardada(apariencia);
     toast.success("Cambios guardados");
+    await revalidarCacheBarberia(slug, ["barberia"]);
     router.refresh();
   };
 

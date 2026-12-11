@@ -30,9 +30,21 @@ const getComunas = (regionName: string) => {
     return region ? region.comunas : [];
 };
 
-export function AddressManager() {
-    const [addresses, setAddresses] = useState<any[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
+export interface AddressItem {
+    id: string;
+    nombre_etiqueta: string | null;
+    calle: string;
+    depto: string | null;
+    comuna: string;
+    ciudad: string;
+    region: string | null;
+    telefono: string | null;
+    created_at?: string;
+}
+
+export function AddressManager({ initialAddresses }: { initialAddresses?: AddressItem[] }) {
+    const [addresses, setAddresses] = useState<AddressItem[]>(initialAddresses ?? []);
+    const [isLoading, setIsLoading] = useState(initialAddresses === undefined);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
 
@@ -49,7 +61,8 @@ export function AddressManager() {
     const supabase = createClient();
 
     useEffect(() => {
-        fetchAddresses();
+        if (initialAddresses === undefined) fetchAddresses();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const fetchAddresses = async () => {

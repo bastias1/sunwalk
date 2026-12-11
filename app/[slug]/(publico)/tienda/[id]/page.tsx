@@ -4,8 +4,8 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { notFound } from "next/navigation";
-import { getProductById } from "@/lib/services/product-service";
 import { getBarberiaCached } from "@/lib/barberia-server";
+import { getProductoPublicoByIdCached } from "@/lib/cache-publico";
 
 type PageProps = {
   params: Promise<{ slug: string; id: string }>;
@@ -16,7 +16,7 @@ export default async function ProductPage({ params }: PageProps) {
   const barberia = await getBarberiaCached(slug);
   if (!barberia) notFound();
 
-  const product = await getProductById(barberia.id_barberia, Number(id));
+  const product = await getProductoPublicoByIdCached(barberia.id_barberia, Number(id));
 
   if (!product) {
     return (

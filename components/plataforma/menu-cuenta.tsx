@@ -27,39 +27,56 @@ interface Sesion {
   destino: string | null;
 }
 
+const SESION_CACHE_TTL_MS = 30_000;
+let sesionCache: { data: Sesion; expiresAt: number } | null = null;
+
+function leerSesionCache(): Sesion | null {
+  return sesionCache && sesionCache.expiresAt > Date.now() ? sesionCache.data : null;
+}
+
 /** Sesión del navegador para las páginas de la plataforma (sin barbería en la URL). */
 export function useSesion(): Sesion {
-  const [sesion, setSesion] = useState<Sesion>({ cargando: true, destino: null });
+  const [sesion, setSesion] = useState<Sesion>(() => leerSesionCache() ?? { cargando: true, destino: null });
 
   useEffect(() => {
     const supabase = createClient();
     let activo = true;
-    (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        if (activo) setSesion({ cargando: false, destino: null });
-        return;
-      }
-      const [{ data: perfil }, acceso] = await Promise.all([
-        supabase.from("usuario").select("nombre, apellido, profile_image").eq("id_usuario", user.id).maybeSingle(),
-        resolverAcceso(supabase, user.id),
-      ]);
-      if (activo) {
-        setSesion({
+    const cached = leerSesionCache();
+
+    if (!cached) {
+      (async () => {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) {
+          const sinSesion: Sesion = { cargando: false, destino: null };
+          sesionCache = { data: sinSesion, expiresAt: Date.now() + SESION_CACHE_TTL_MS };
+          if (activo) setSesion(sinSesion);
+          return;
+        }
+        const [{ data: perfil }, acceso] = await Promise.all([
+          supabase.from("usuario").select("nombre, apellido, profile_image").eq("id_usuario", user.id).maybeSingle(),
+          resolverAcceso(supabase, user.id),
+        ]);
+        const conSesion: Sesion = {
           cargando: false,
           email: user.email,
           nombre: perfil?.nombre,
           apellido: perfil?.apellido,
           imagen: perfil?.profile_image,
           destino: acceso.destino,
-        });
-      }
-    })();
+        };
+        sesionCache = { data: conSesion, expiresAt: Date.now() + SESION_CACHE_TTL_MS };
+        if (activo) setSesion(conSesion);
+      })();
+    }
     // El header no se vuelve a montar al cerrar sesión en la misma página (p. ej. en /)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((evento) => {
-      if (evento !== "SIGNED_OUT") return;
-      activo = false; // que la carga inicial, si sigue en curso, no reponga la sesión
-      setSesion({ cargando: false, destino: null });
+      if (evento === "SIGNED_OUT") {
+        activo = false; // que la carga inicial, si sigue en curso, no reponga la sesión
+        sesionCache = null;
+        setSesion({ cargando: false, destino: null });
+      } else if (evento === "SIGNED_IN" || evento === "USER_UPDATED") {
+        sesionCache = null;
+      }
     });
     return () => {
       activo = false;
@@ -85,6 +102,7 @@ export function MenuCuenta({ sesion, soloConSesion = false }: { sesion: Sesion; 
   }
 
   const cerrarSesion = async () => {
+    sesionCache = null;
     await createClient().auth.signOut();
     router.push("/");
     router.refresh();

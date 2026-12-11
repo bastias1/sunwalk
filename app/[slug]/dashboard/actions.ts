@@ -1,8 +1,18 @@
 'use server'
 
+import { after } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { revalidatePath } from "next/cache";
 import { notificarCambioReserva, notificarEstadoPedido, notificarResenaPedido, notificarResenaReserva } from "@/lib/notifications";
+
+function enSegundoPlano(tarea: () => Promise<unknown>, etiqueta: string) {
+    const ejecutar = () => tarea().catch((e) => console.error(`[notificaciones] ${etiqueta}:`, e));
+    try {
+        after(ejecutar);
+    } catch {
+        void ejecutar();
+    }
+}
 
 const ESTADOS_RESERVA = ["pendiente", "confirmada", "completada", "cancelada", "no_asistio"];
 const ESTADOS_PEDIDO = ["pendiente", "confirmado", "preparando", "listo_retiro", "enviado", "entregado", "cancelado"];
@@ -29,12 +39,12 @@ export async function updateBookingStatus(id: number, status: string) {
 
     // Al completar la cita se invita al cliente a dejar su reseña
     if (status === "completada") {
-        await notificarResenaReserva(id);
+        enSegundoPlano(() => notificarResenaReserva(id), "reseña de reserva");
     }
 
     // Si el personal cancela, el cliente se entera (cancelar por el link ya lo avisa en cambiarReservaCliente)
     if (status === "cancelada") {
-        await notificarCambioReserva(id, "cancelada").catch((e) => console.error("[notificaciones] cancelación:", e));
+        enSegundoPlano(() => notificarCambioReserva(id, "cancelada"), "cancelación");
     }
 
     revalidatePath("/[slug]/dashboard", "layout");
@@ -72,11 +82,11 @@ export async function updateOrderStatus(id: number, status: string) {
 
     // Al entregar el pedido se invita al cliente a calificar los productos
     if (status === "entregado") {
-        await notificarResenaPedido(id);
+        enSegundoPlano(() => notificarResenaPedido(id), "reseña de pedido");
     }
 
     if (status === "listo_retiro" || status === "enviado") {
-        await notificarEstadoPedido(id, status).catch((e) => console.error("[notificaciones] estado del pedido:", e));
+        enSegundoPlano(() => notificarEstadoPedido(id, status), "estado del pedido");
     }
 
     revalidatePath("/[slug]/dashboard/pedidos", "page");

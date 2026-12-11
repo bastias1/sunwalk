@@ -1,4 +1,5 @@
 import { createClient } from "@/utils/supabase/client";
+import { one } from "@/lib/utils";
 
 export interface Service {
   id: number;
@@ -49,40 +50,26 @@ export async function getActiveServices(idBarberia: string): Promise<Service[]> 
   return (data as Service[]) || [];
 }
 
-// Fetch services for a specific barber (only active services for booking)
+// Fetch services for a specific barber (only active services for booking) — single joined query
 export async function getServicesByBarber(idBarberia: string, barberoId: string): Promise<Service[]> {
   const supabase = createClient();
 
-  const { data: barberServices, error: barberError } = await supabase
-    .from("profesional_servicio")
-    .select("id_servicio")
-    .eq("id_barberia", idBarberia)
-    .eq("id_profesional", barberoId);
-
-  if (barberError) {
-    console.error("Error fetching barber services:", barberError);
-    throw barberError;
-  }
-
-  const serviceIds = barberServices?.map((bs) => bs.id_servicio) || [];
-  if (serviceIds.length === 0) {
-    return [];
-  }
-
   const { data, error } = await supabase
-    .from("servicio")
-    .select(SERVICE_COLUMNS)
+    .from("profesional_servicio")
+    .select(`servicio!inner(${SERVICE_COLUMNS})`)
     .eq("id_barberia", idBarberia)
-    .in("id_servicio", serviceIds)
-    .eq("activo", true)
-    .order("id_servicio", { ascending: true });
+    .eq("id_profesional", barberoId)
+    .eq("servicio.activo", true);
 
   if (error) {
-    console.error("Error fetching services:", error);
+    console.error("Error fetching barber services:", error);
     throw error;
   }
 
-  return (data as Service[]) || [];
+  return (data ?? [])
+    .map((row) => one<Service>(row.servicio))
+    .filter((s): s is Service => s !== null)
+    .sort((a, b) => a.id - b.id);
 }
 
 // Fetch a single service by ID

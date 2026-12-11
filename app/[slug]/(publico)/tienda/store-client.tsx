@@ -79,7 +79,7 @@ export function StoreClient({ products }: StoreClientProps) {
                 </div>
             ) : (
                 <ul className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
-                    {filteredProducts.map((product) => {
+                    {filteredProducts.map((product, index) => {
                         const agotado = product.stock <= 0;
                         return (
                             <li key={product.id} className="lift group flex flex-col overflow-hidden tarjeta rounded-2xl">
@@ -88,6 +88,7 @@ export function StoreClient({ products }: StoreClientProps) {
                                         src={product.imagen_url || "/placeholder.svg"}
                                         alt={product.nombre}
                                         fill
+                                        priority={index < 4}
                                         sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                                         className={cn("object-cover transition-transform duration-500 group-hover:scale-[1.03]", agotado && "opacity-50")}
                                     />

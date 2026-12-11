@@ -11,17 +11,18 @@ export default async function MiBarberiaPage({ params, searchParams }: {
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ mercadopago?: string }>;
 }) {
-  const ctx = await requireStaff((await params).slug, { admin: true });
+  const [{ slug }, resolvedSearchParams] = await Promise.all([params, searchParams]);
+  const ctx = await requireStaff(slug, { admin: true });
   const idBarberia = ctx.barberia.id_barberia;
   const supabase = await createClient();
-  const { data: conexionMP } = await supabase
-    .from("barberia_mercadopago")
-    .select("cuenta, estado, ultimo_error")
-    .eq("id_barberia", idBarberia)
-    .maybeSingle();
 
-  // Sucursales (también las inactivas), barberos activos y sus asignaciones
-  const [{ data: sucursales }, { data: profesionales }, { data: asignaciones }] = await Promise.all([
+  // Conexión MP, sucursales (también inactivas), barberos activos y asignaciones en paralelo
+  const [{ data: conexionMP }, { data: sucursales }, { data: profesionales }, { data: asignaciones }] = await Promise.all([
+    supabase
+      .from("barberia_mercadopago")
+      .select("cuenta, estado, ultimo_error")
+      .eq("id_barberia", idBarberia)
+      .maybeSingle(),
     supabase
       .from("sucursal")
       .select("id_sucursal, slug, nombre, direccion, comuna, region, telefono, activa")
@@ -76,7 +77,7 @@ export default async function MiBarberiaPage({ params, searchParams }: {
         </CardHeader>
         <CardContent>
           <MercadoPagoConexion slug={ctx.barberia.slug} conexion={conexionMP} configurado={mercadoPagoOAuthConfigurado()}
-            resultado={(await searchParams).mercadopago} />
+            resultado={resolvedSearchParams.mercadopago} />
         </CardContent>
       </Card>
 

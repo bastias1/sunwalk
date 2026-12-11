@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Label } from "@/components/ui/label";
@@ -54,6 +54,12 @@ export function DateTimeSelection({
   continueLabel = "Continuar"
 }: DateTimeSelectionProps) {
   const [abierto, setAbierto] = useState(false);
+  const startOfToday = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }, []);
+  const gruposHorarios = useMemo(() => grupos(timeSlots), [timeSlots]);
 
   return (
     <div>
@@ -83,11 +89,8 @@ export function DateTimeSelection({
                 // Domingos cerrados
                 if (date.getDay() === 0) return true;
                 // Antes de hoy (hoy sí se puede)
-                const today = new Date();
-                today.setHours(0, 0, 0, 0);
-                const checkDate = new Date(date);
-                checkDate.setHours(0, 0, 0, 0);
-                return checkDate < today;
+                const checkDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+                return checkDate < startOfToday;
               }}
               locale={es}
               weekStartsOn={1}
@@ -124,7 +127,7 @@ export function DateTimeSelection({
           </div>
         ) : (
           <div className="space-y-4">
-            {grupos(timeSlots).map((g) => (
+            {gruposHorarios.map((g) => (
               <div key={g.nombre}>
                 <p className="mb-2 text-sm text-muted-foreground">{g.nombre}</p>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">

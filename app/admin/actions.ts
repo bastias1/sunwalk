@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
 import { createServiceRoleClient } from "@/utils/supabase/service-role";
 import { getSuperadmin, registrarAccion } from "@/lib/superadmin";
+import { CACHE_TAGS, invalidarTags } from "@/lib/cache-publico";
 import type { ResultadoAccion } from "@/lib/utils";
 import {
   activarCortesia as activarCortesiaSus, cambiarPlan as cambiarPlanSus, eliminarSuscripcion as eliminarSuscripcionSus,
@@ -22,9 +23,17 @@ async function conSuperadmin<R extends ResultadoAccion>(accion: (admin: Superadm
   return accion(admin, await createClient());
 }
 
-function refrescar(idBarberia?: string) {
+function refrescar(idBarberia?: string, slug?: string) {
   revalidatePath("/admin", "layout");
-  if (idBarberia) revalidatePath("/[slug]", "layout");
+  if (idBarberia) {
+    invalidarTags(
+      CACHE_TAGS.barberiaModulos(idBarberia),
+      CACHE_TAGS.barberiaHome(idBarberia),
+      CACHE_TAGS.barberiasLista,
+      ...(slug ? [CACHE_TAGS.barberia(slug)] : [])
+    );
+    revalidatePath("/[slug]", "layout");
+  }
 }
 
 // ------------------------------------------------------------------ barberías
@@ -71,14 +80,14 @@ export async function cambiarEstadoBarberia(input: { idBarberia: string; activa:
       .from("barberia")
       .update({ activa: input.activa })
       .eq("id_barberia", input.idBarberia)
-      .select("nombre")
+      .select("nombre, slug")
       .maybeSingle();
     if (error || !data) return { success: false as const, error: error?.message ?? "Barbería no encontrada" };
 
     await registrarAccion(supabase, admin, input.activa ? "reactivar_barberia" : "suspender_barberia", "barberia", input.idBarberia, {
       nombre: data.nombre,
     });
-    refrescar(input.idBarberia);
+    refrescar(input.idBarberia, data.slug);
     return { success: true as const };
   });
 }
@@ -114,31 +123,47 @@ export async function guardarPlan(input: PlanInput): Promise<ResultadoAccion & {
       return { success: false as const, error: error?.code === "23505" ? "Ya existe un plan con ese nombre" : error?.message ?? "No se pudo guardar el plan" };
     }
 
-    // Módulos: los opcionales elegidos (agenda es base para todos los planes)
+    // Módulos: delete -> insert en secuencia; en paralelo con todos los límites
     const opcionales = (modulos ?? []).filter((m) => !m.es_base);
     const elegidos = opcionales.filter((m) => input.modulos.includes(m.codigo));
-    const escrituras = [
-      () => supabase.from("plan_modulo").delete().eq("id_plan", plan.id_plan).in("id_modulo", opcionales.map((m) => m.id_modulo)),
-      ...(elegidos.length ? [() => supabase.from("plan_modulo").insert(elegidos.map((m) => ({ id_plan: plan.id_plan, id_modulo: m.id_modulo })))] : []),
-      // Límites: número = tope; null = sin límite (sin fila)
-      ...(tipos ?? []).filter((t) => t.codigo in input.limites).map((tipo) => {
+
+    const actualizarModulos = async () => {
+      const { error: errDel } = await supabase
+        .from("plan_modulo")
+        .delete()
+        .eq("id_plan", plan.id_plan)
+        .in("id_modulo", opcionales.map((m) => m.id_modulo));
+      if (errDel) return { error: errDel };
+      if (!elegidos.length) return { error: null };
+      return supabase.from("plan_modulo").insert(elegidos.map((m) => ({ id_plan: plan.id_plan, id_modulo: m.id_modulo })));
+    };
+
+    const escriturasLimites = (tipos ?? [])
+      .filter((t) => t.codigo in input.limites)
+      .map((tipo) => {
         const valor = input.limites[tipo.codigo];
         return valor === null
-          ? () => supabase.from("plan_limite").delete().eq("id_plan", plan.id_plan).eq("id_tipo_limite", tipo.id_tipo_limite)
-          : () => supabase.from("plan_limite")
-              .upsert({ id_plan: plan.id_plan, id_tipo_limite: tipo.id_tipo_limite, valor: Math.max(0, Math.round(valor)) }, { onConflict: "id_plan,id_tipo_limite" });
-      }),
-    ];
-    // shortcut: no es atómico (una RPC lo sería); guardar de nuevo es idempotente y completa lo que faltó
-    for (const escribir of escrituras) {
-      const { error: e } = await escribir();
-      if (e) return { success: false as const, error: `El plan se guardó, pero no todos sus módulos o límites (${e.message}). Vuelve a guardarlo.` };
+          ? supabase.from("plan_limite").delete().eq("id_plan", plan.id_plan).eq("id_tipo_limite", tipo.id_tipo_limite)
+          : supabase
+              .from("plan_limite")
+              .upsert(
+                { id_plan: plan.id_plan, id_tipo_limite: tipo.id_tipo_limite, valor: Math.max(0, Math.round(valor)) },
+                { onConflict: "id_plan,id_tipo_limite" }
+              );
+      });
+
+    const resultados = await Promise.all([actualizarModulos(), ...escriturasLimites]);
+    const fallo = resultados.find((r) => r.error);
+    if (fallo?.error) {
+      return { success: false as const, error: `El plan se guardó, pero no todos sus módulos o límites (${fallo.error.message}). Vuelve a guardarlo.` };
     }
 
     await registrarAccion(supabase, admin, input.idPlan ? "editar_plan" : "crear_plan", "plan", plan.id_plan, {
       nombre, precio: datos.precio_mensual, activo: input.activo, modulos: input.modulos, limites: input.limites,
     });
-    revalidatePath("/", "layout"); // la portada muestra los planes
+    invalidarTags(CACHE_TAGS.planes);
+    revalidatePath("/");
+    revalidatePath("/admin/planes");
     return { success: true as const, idPlan: plan.id_plan };
   });
 }
@@ -150,7 +175,9 @@ export async function archivarPlan(input: { idPlan: number; activo: boolean }): 
     if (error || !data) return { success: false as const, error: error?.message ?? "Plan no encontrado" };
 
     await registrarAccion(supabase, admin, input.activo ? "reactivar_plan" : "archivar_plan", "plan", input.idPlan, { nombre: data.nombre });
-    revalidatePath("/", "layout");
+    invalidarTags(CACHE_TAGS.planes);
+    revalidatePath("/");
+    revalidatePath("/admin/planes");
     return { success: true as const };
   });
 }
@@ -166,7 +193,9 @@ export async function eliminarPlan(input: { idPlan: number }): Promise<Resultado
     if (!data) return { success: false as const, error: "Plan no encontrado" };
 
     await registrarAccion(supabase, admin, "eliminar_plan", "plan", input.idPlan, { nombre: data.nombre, precio: data.precio_mensual });
-    revalidatePath("/", "layout");
+    invalidarTags(CACHE_TAGS.planes);
+    revalidatePath("/");
+    revalidatePath("/admin/planes");
     return { success: true as const };
   });
 }
@@ -240,10 +269,11 @@ export async function eliminarDatosPersona(input: { correo: string }): Promise<R
     if (!usuario && !invitados?.length) return { success: false as const, error: "No hay datos asociados a ese correo" };
     if (usuario?.id_usuario === admin.userId) return { success: false as const, error: "No puedes eliminar los datos de tu propia cuenta desde aquí" };
 
-    for (const g of invitados ?? []) {
-      const { error } = await supabase.rpc("anonimizar_guest", { p_guest: g.id_guest });
-      if (error) return { success: false as const, error: error.message };
-    }
+    const resInvitados = await Promise.all(
+      (invitados ?? []).map((g) => supabase.rpc("anonimizar_guest", { p_guest: g.id_guest }))
+    );
+    const errInvitado = resInvitados.find((r) => r.error);
+    if (errInvitado?.error) return { success: false as const, error: errInvitado.error.message };
 
     if (usuario) {
       const { error } = await supabase.rpc("anonimizar_usuario", { p_usuario: usuario.id_usuario });

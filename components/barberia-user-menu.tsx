@@ -26,48 +26,78 @@ interface UserProfile {
     rol: RolApp | null;
 }
 
+const CACHE_TTL_MS = 30_000;
+const menuCache = new Map<string, { user: { email?: string } | null; profile: UserProfile | null; expiresAt: number }>();
+
+function leerMenuCache(idBarberia: string) {
+    const entry = menuCache.get(idBarberia);
+    return entry && entry.expiresAt > Date.now() ? entry : null;
+}
+
 /** Login o menú de la cuenta (Mi cuenta, Dashboard si es staff, Cerrar sesión) para las páginas de una barbería. */
 export function BarberiaUserMenu() {
     const { slug, id_barberia } = useBarberia();
     const pathname = usePathname();
     const router = useRouter();
-    const [user, setUser] = useState<{ email?: string } | null>(null);
-    const [profile, setProfile] = useState<UserProfile | null>(null);
-    const [loading, setLoading] = useState(true);
-    const supabase = createClient();
     // En las páginas de ejemplo de la vista previa no se consulta la sesión
     const muestra = useContext(MuestraContext);
 
+    const [estado, setEstado] = useState<{ user: { email?: string } | null; profile: UserProfile | null; loading: boolean }>(() => {
+        if (muestra) return { user: null, profile: null, loading: false };
+        const vigente = leerMenuCache(id_barberia);
+        return vigente
+            ? { user: vigente.user, profile: vigente.profile, loading: false }
+            : { user: null, profile: null, loading: true };
+    });
+    const { user, profile, loading } = estado;
+    const supabase = createClient();
+
     useEffect(() => {
         if (muestra) return;
-        async function getUser() {
-            const { data: { user } } = await supabase.auth.getUser();
-            setUser(user);
+        let activo = true;
+        const vigente = leerMenuCache(id_barberia);
 
-            if (user) {
+        async function getUser() {
+            const { data: { user: u } } = await supabase.auth.getUser();
+            if (!activo) return;
+
+            let perfil: UserProfile | null = null;
+            if (u) {
                 const [{ data }, rol] = await Promise.all([
                     supabase
                         .from('usuario')
                         .select('nombre, apellido, profile_image')
-                        .eq('id_usuario', user.id)
+                        .eq('id_usuario', u.id)
                         .maybeSingle(),
-                    getRolApp(supabase, user.id, id_barberia),
+                    getRolApp(supabase, u.id, id_barberia),
                 ]);
-                setProfile(data ? { ...data, rol } : { nombre: null, apellido: null, profile_image: null, rol });
+                if (!activo) return;
+                perfil = data ? { ...data, rol } : { nombre: null, apellido: null, profile_image: null, rol };
             }
-            setLoading(false);
+            menuCache.set(id_barberia, { user: u, profile: perfil, expiresAt: Date.now() + CACHE_TTL_MS });
+            setEstado({ user: u, profile: perfil, loading: false });
         }
-        getUser();
+
+        if (!vigente) {
+            getUser();
+        }
+
         const { data: { subscription } } = supabase.auth.onAuthStateChange((evento) => {
-            if (evento !== "SIGNED_OUT") return;
-            setUser(null);
-            setProfile(null);
+            if (evento === "SIGNED_OUT") {
+                menuCache.clear();
+                setEstado({ user: null, profile: null, loading: false });
+            } else if (evento === "SIGNED_IN" || evento === "USER_UPDATED") {
+                menuCache.clear();
+            }
         });
-        return () => subscription.unsubscribe();
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- el cliente de Supabase se crea en cada render
-    }, [id_barberia, muestra]);
+        return () => {
+            activo = false;
+            subscription.unsubscribe();
+        };
+    }, [id_barberia, muestra, supabase]);
 
     const handleLogout = async () => {
+        menuCache.clear();
         await supabase.auth.signOut();
         router.refresh();
     };

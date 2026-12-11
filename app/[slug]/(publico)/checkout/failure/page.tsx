@@ -1,12 +1,9 @@
-"use client";
-
 import Link from "next/link";
-import { useBarberia } from "@/components/barberia-provider";
 import { XCircle, RefreshCcw, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export default function PaymentFailurePage() {
-    const { slug } = useBarberia();
+export default async function PaymentFailurePage({ params }: { params: Promise<{ slug: string }> }) {
+    const { slug } = await params;
     return (
         <main id="contenido" className="flex min-h-[70vh] items-center justify-center">
             <div className="w-full max-w-md space-y-6 tarjeta rounded-2xl p-8 text-center">

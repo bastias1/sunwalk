@@ -1,4 +1,4 @@
-import { getClientsWithStats, getMonthlyAttendanceStats } from "@/lib/services/dashboard-service";
+import { getClientsPageData } from "@/lib/services/dashboard-service";
 import { ClientsList } from "@/components/dashboard/clients-list";
 import { requireStaff } from "@/lib/staff-context";
 
@@ -6,10 +6,7 @@ export default async function ClientesPage({ params }: { params: Promise<{ slug:
   const ctx = await requireStaff((await params).slug);
   const idBarberia = ctx.barberia.id_barberia;
 
-  const [clients, monthlyStats] = await Promise.all([
-    getClientsWithStats(idBarberia, ctx.userId),
-    getMonthlyAttendanceStats(idBarberia, ctx.userId),
-  ]);
+  const { clients, monthlyStats } = await getClientsPageData(idBarberia, ctx.userId);
 
   return (
     <div className="space-y-6">

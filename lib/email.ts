@@ -44,6 +44,15 @@ export function htmlATexto(html: string): string {
     .trim();
 }
 
+let cachedResend: { key: string; client: Resend } | null = null;
+
+function getResend(apiKey: string): Resend {
+  if (cachedResend && cachedResend.key === apiKey) return cachedResend.client;
+  const client = new Resend(apiKey);
+  cachedResend = { key: apiKey, client };
+  return client;
+}
+
 /**
  * Envía un correo con Resend. Nunca lanza: un correo fallido no debe romper
  * la reserva o el cambio de estado que lo originó.
@@ -56,7 +65,7 @@ export async function sendEmail({ to, subject, html, fromName, replyTo }: EmailM
   }
 
   try {
-    const { error } = await new Resend(apiKey).emails.send({
+    const { error } = await getResend(apiKey).emails.send({
       from: remitente(fromName),
       to,
       subject,

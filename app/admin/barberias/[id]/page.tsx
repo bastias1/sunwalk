@@ -28,7 +28,7 @@ export default async function AdminBarberiaDetalle({ params }: { params: Promise
     .maybeSingle();
   if (!barberia) notFound();
 
-  const [sus, planes, { data: sucursales }, { data: equipo }, conteos, { data: pagos }, { data: bitacora }] = await Promise.all([
+  const [sus, planes, { data: sucursales }, { data: equipo }, conteos, { data: pagos }, { data: bitacora }, { data: propietario }] = await Promise.all([
     ultimaSuscripcion(supabase, id),
     getPlanes(supabase, { incluirInactivos: true }),
     supabase.from("sucursal").select("id_sucursal, nombre, direccion, comuna, activa").eq("id_barberia", id).order("id_sucursal"),
@@ -47,6 +47,9 @@ export default async function AdminBarberiaDetalle({ params }: { params: Promise
       .eq("id_entidad", id)
       .order("created_at", { ascending: false })
       .limit(10),
+    barberia.id_propietario
+      ? supabase.from("usuario").select("id_usuario, nombre, apellido, email, telefono").eq("id_usuario", barberia.id_propietario).maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
 
   const suscripcion = sus ? ({ ...sus, precio_pactado: Number(sus.precio_pactado) } as SuscripcionResumen & { fecha_inicio: string }) : null;
@@ -56,9 +59,6 @@ export default async function AdminBarberiaDetalle({ params }: { params: Promise
   const uso = conteos.find((c) => c.id_barberia === id);
   const reservasMes = uso?.reservas_mes ?? 0;
   const productos = uso?.productos_activos ?? 0;
-  const { data: propietario } = barberia.id_propietario
-    ? await supabase.from("usuario").select("id_usuario, nombre, apellido, email, telefono").eq("id_usuario", barberia.id_propietario).maybeSingle()
-    : { data: null };
   const admins = (equipo ?? [])
     .filter((e) => e.rol === "admin")
     .flatMap((e) => one<{ id_usuario: string; nombre: string; apellido: string | null; email: string; telefono: string | null }>(e.usuario) ?? []);

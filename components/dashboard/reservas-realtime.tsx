@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/utils/supabase/client";
 import { DEFAULT_TZ } from "@/lib/barberia";
@@ -19,6 +19,11 @@ const silenciado = () => Date.now() < silencioHasta;
 
 type ReservaRow = { id_reserva: number; estado: string; fecha_hora_inicio: string };
 
+// Rutas donde un cambio de reserva afecta lo visible en pantalla
+function rutaMuestraReservas(pathname: string): boolean {
+  return /\/dashboard(\/(resumen|citas|clientes))?$/.test(pathname);
+}
+
 /**
  * Escucha las reservas del barbero (Supabase Realtime, filtrado por RLS):
  * avisa de las nuevas y de las canceladas, y refresca la vista para que la
@@ -26,12 +31,19 @@ type ReservaRow = { id_reserva: number; estado: string; fecha_hora_inicio: strin
  */
 export function ReservasRealtime({ profesionalId }: { profesionalId: string }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   useEffect(() => {
     const supabase = createClient();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Varias filas seguidas (p. ej. reserva + confirmación) -> un solo refresco
+    // Varias filas seguidas (p. ej. reserva + confirmación) -> un solo refresco;
+    // omite refrescos redundantes durante mutaciones locales o en pantallas que no muestran citas
     const refrescar = () => {
+      if (silenciado() || !rutaMuestraReservas(pathnameRef.current)) return;
       clearTimeout(timer);
       timer = setTimeout(() => router.refresh(), 400);
     };

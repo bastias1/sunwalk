@@ -20,11 +20,12 @@ function BarberiaLogo() {
             <img
                 src={barberia.logo_url}
                 alt={barberia.nombre}
+                decoding="async"
                 className={`h-full w-full object-contain ${barberia.logo_oscuro_url ? "dark:hidden" : ""}`}
             />
             {barberia.logo_oscuro_url && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={barberia.logo_oscuro_url} alt={barberia.nombre} className="hidden h-full w-full object-contain dark:block" />
+                <img src={barberia.logo_oscuro_url} alt={barberia.nombre} decoding="async" className="hidden h-full w-full object-contain dark:block" />
             )}
         </span>
     );

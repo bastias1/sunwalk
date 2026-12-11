@@ -1,4 +1,5 @@
 // lib/cart-store.ts
+import { useCallback, useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { toast } from "sonner";
@@ -91,6 +92,18 @@ export const useCartStore = create<CartState>()(
 
 const SIN_ITEMS: CartItem[] = [];
 
+/** Acción atómica para agregar al carrito sin suscribirse a cambios de `items` (evita re-renders masivos en grillas de productos). */
+export function useAddToCart() {
+  const { slug } = useBarberia();
+  const addItem = useCartStore((state) => state.addItem);
+  return useCallback((item: Omit<CartItem, "quantity">) => addItem(slug, item), [addItem, slug]);
+}
+
+/** Acción atómica para vaciar el carrito sin suscribirse a `items`. */
+export function useClearCart() {
+  return useCartStore((state) => state.clearCart);
+}
+
 /** Carrito de la barbería actual (vacío si lo guardado es de otra barbería). */
 export function useBarberiaCart() {
   const { slug } = useBarberia();
@@ -102,12 +115,18 @@ export function useBarberiaCart() {
   const clearCart = useCartStore((state) => state.clearCart);
 
   const items = cartSlug === slug ? storedItems : SIN_ITEMS;
-  return {
-    items,
-    total: items.reduce((sum, item) => sum + item.price * item.quantity, 0),
-    addItem: (item: Omit<CartItem, "quantity">) => addItem(slug, item),
-    removeItem,
-    updateQuantity,
-    clearCart,
-  };
+  const total = useMemo(() => items.reduce((sum, item) => sum + item.price * item.quantity, 0), [items]);
+  const addForBarberia = useCallback((item: Omit<CartItem, "quantity">) => addItem(slug, item), [addItem, slug]);
+
+  return useMemo(
+    () => ({
+      items,
+      total,
+      addItem: addForBarberia,
+      removeItem,
+      updateQuantity,
+      clearCart,
+    }),
+    [items, total, addForBarberia, removeItem, updateQuantity, clearCart]
+  );
 }

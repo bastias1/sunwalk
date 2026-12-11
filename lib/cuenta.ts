@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
-import { createClient } from "@/utils/supabase/server";
+import { createClient, getUserCached } from "@/utils/supabase/server";
 import { one } from "@/lib/utils";
 import type { ReservaCuenta } from "@/components/cuenta/historial-reservas";
 import type { PedidoCuenta } from "@/components/cuenta/historial-pedidos";
@@ -10,9 +10,20 @@ type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
 
 /** Sesión de la petición, una sola consulta a Auth para el layout y la página. */
 export const getSesionCuenta = cache(async () => {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([createClient(), getUserCached()]);
   return { supabase, user };
+});
+
+/** Fila `usuario` de la cuenta, cacheada por request entre layout y páginas de /cuenta. */
+export const getUsuarioCuenta = cache(async () => {
+  const { supabase, user } = await getSesionCuenta();
+  if (!user) return null;
+  const { data } = await supabase
+    .from("usuario")
+    .select("rol, nombre, apellido, email, telefono, profile_image")
+    .eq("id_usuario", user.id)
+    .maybeSingle();
+  return data;
 });
 
 /** Sesión de una sección de la cuenta; sin ella, al login volviendo a esa sección. */

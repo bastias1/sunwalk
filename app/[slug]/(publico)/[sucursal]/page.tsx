@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -5,26 +6,24 @@ import { Calendar, Clock, MapPin, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { BarberiaNavbar } from "@/components/barberia-navbar";
-import { createClient } from "@/utils/supabase/server";
-import { getProfesionalesDeSucursal, getSucursalBySlug, getSucursales } from "@/lib/barberia";
 import { getBarberiaCached, getModulosCached } from "@/lib/barberia-server";
-import { getHorarioResumen, mapaEmbedUrl } from "@/lib/barberia-publica";
+import { getSucursalPageDataCached } from "@/lib/cache-publico";
+import { mapaEmbedUrl } from "@/lib/barberia-publica";
 import { tieneModulo } from "@/lib/modulos";
 
 type Params = Promise<{ slug: string; sucursal: string }>;
 
-async function cargar(params: Params) {
-  const { slug, sucursal: sucursalSlug } = await params;
+const cargar = cache(async (slug: string, sucursalSlug: string) => {
   const barberia = await getBarberiaCached(slug);
   if (!barberia) return null;
-  const supabase = await createClient();
-  const sucursal = await getSucursalBySlug(supabase, barberia.id_barberia, sucursalSlug);
-  if (!sucursal) return null;
-  return { supabase, barberia, sucursal };
-}
+  const data = await getSucursalPageDataCached(barberia.id_barberia, sucursalSlug);
+  if (!data) return null;
+  return { barberia, ...data };
+});
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const datos = await cargar(params);
+  const { slug, sucursal: sucursalSlug } = await params;
+  const datos = await cargar(slug, sucursalSlug);
   if (!datos) return {};
   const { barberia, sucursal } = datos;
   return {
@@ -35,21 +34,12 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 /** Página de una sucursal: dirección, horario, barberos y reserva directa en ella. */
 export default async function SucursalPage({ params }: { params: Params }) {
-  const datos = await cargar(params);
+  const { slug, sucursal: sucursalSlug } = await params;
+  const datos = await cargar(slug, sucursalSlug);
   if (!datos) notFound();
-  const { supabase, barberia, sucursal } = datos;
+  const { barberia, sucursal, horario, barberos, otras } = datos;
+  const modulos = await getModulosCached(barberia.id_barberia);
 
-  const [horario, asignados, { data: profesionales }, sucursales, modulos] = await Promise.all([
-    getHorarioResumen(supabase, barberia.id_barberia, sucursal.id_sucursal),
-    getProfesionalesDeSucursal(supabase, barberia.id_barberia, sucursal.id_sucursal),
-    supabase.rpc("profesionales_publicos", { p_barberia: barberia.id_barberia }),
-    getSucursales(supabase, barberia.id_barberia),
-    getModulosCached(barberia.id_barberia),
-  ]);
-
-  type Profesional = { id_profesional: string; nombre_visible: string; profile_image: string | null; especialidad: string | null };
-  const barberos = ((profesionales ?? []) as Profesional[]).filter((p) => asignados.includes(p.id_profesional));
-  const otras = sucursales.filter((s) => s.id_sucursal !== sucursal.id_sucursal);
   const agendarHref = `/${barberia.slug}/agendar?sucursal=${sucursal.slug}`;
   const telefono = sucursal.telefono || barberia.telefono;
 
@@ -68,10 +58,10 @@ export default async function SucursalPage({ params }: { params: Params }) {
           {barberia.logo_url && (
             <div className="mb-6">
               {/* eslint-disable-next-line @next/next/no-img-element -- los logos pueden venir de cualquier host */}
-              <img src={barberia.logo_url} alt={`Logo ${barberia.nombre}`} className={`h-16 max-w-56 object-contain object-left ${barberia.logo_oscuro_url ? "dark:hidden" : ""}`} />
+              <img src={barberia.logo_url} alt={`Logo ${barberia.nombre}`} fetchPriority="high" decoding="async" className={`h-16 max-w-56 object-contain object-left ${barberia.logo_oscuro_url ? "dark:hidden" : ""}`} />
               {barberia.logo_oscuro_url && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={barberia.logo_oscuro_url} alt={`Logo ${barberia.nombre}`} className="hidden h-16 max-w-56 object-contain object-left dark:block" />
+                <img src={barberia.logo_oscuro_url} alt={`Logo ${barberia.nombre}`} decoding="async" className="hidden h-16 max-w-56 object-contain object-left dark:block" />
               )}
             </div>
           )}

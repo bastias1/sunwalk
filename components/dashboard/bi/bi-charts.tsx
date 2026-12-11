@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Area, Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { BarChart3, Gauge, Receipt, TrendingUp, UserX, type LucideIcon } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -96,12 +96,15 @@ function etiquetaPeriodo(fecha: string, gran: Granularidad) {
 }
 
 export function IngresosChart({ datos, gran, ...extra }: PanelExtra & { datos: IngresoPeriodo[]; gran: Granularidad }) {
-  const total = datos.reduce((s, d) => s + d.total, 0);
+  const { total, series } = useMemo(() => ({
+    total: datos.reduce((s, d) => s + d.total, 0),
+    series: datos.map((d) => ({ ...d, etiqueta: etiquetaPeriodo(d.periodo, gran) })),
+  }), [datos, gran]);
   return (
     <ChartCard titulo="Ingresos" descripcion={`Total del período: ${formatCLP(total)}`} vacio={datos.length === 0} {...extra}>
       <div className="h-64 sm:h-80" role="img" aria-label="Gráfico de ingresos por período, servicios y productos">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={datos.map((d) => ({ ...d, etiqueta: etiquetaPeriodo(d.periodo, gran) }))}>
+          <BarChart data={series}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
             <XAxis dataKey="etiqueta" tick={TICK} tickLine={false} axisLine={false} minTickGap={16} />
             <YAxis tick={TICK} tickLine={false} axisLine={false} tickFormatter={ejeCLP} width={52} />
@@ -144,17 +147,33 @@ const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "
 const ORDEN_DIAS = [1, 2, 3, 4, 5, 6, 0]; // semana de lunes a domingo
 
 export function DemandaChart({ datos, ...extra }: PanelExtra & { datos: DemandaCelda[] }) {
-  const porDia = ORDEN_DIAS.map((d) => ({
-    dow: d, total: datos.filter((c) => c.dow === d).reduce((s, c) => s + c.citas, 0),
-  }));
-  // Un día cerrado (0 citas) no cuenta como "menor demanda"
-  const conCitas = porDia.filter((d) => d.total > 0);
-  const mayor = conCitas.reduce((a, b) => (b.total > a.total ? b : a), conCitas[0]);
-  const menor = conCitas.reduce((a, b) => (b.total < a.total ? b : a), conCitas[0]);
-  const hMin = Math.min(...datos.map((c) => c.hora));
-  const horas = datos.length ? Array.from({ length: Math.max(...datos.map((c) => c.hora)) - hMin + 1 }, (_, i) => hMin + i) : [];
-  const max = Math.max(1, ...datos.map((c) => c.citas));
-  const citas = (dow: number, hora: number) => datos.find((c) => c.dow === dow && c.hora === hora)?.citas ?? 0;
+  const { porDia, mayor, menor, horas, max, mapa } = useMemo(() => {
+    const totalesDia = new Map<number, number>();
+    const celdas = new Map<string, number>();
+    let hMin = Infinity;
+    let hMax = -Infinity;
+    let maxVal = 1;
+
+    for (const c of datos) {
+      totalesDia.set(c.dow, (totalesDia.get(c.dow) ?? 0) + c.citas);
+      celdas.set(`${c.dow}|${c.hora}`, c.citas);
+      if (c.hora < hMin) hMin = c.hora;
+      if (c.hora > hMax) hMax = c.hora;
+      if (c.citas > maxVal) maxVal = c.citas;
+    }
+
+    const porDiaList = ORDEN_DIAS.map((d) => ({ dow: d, total: totalesDia.get(d) ?? 0 }));
+    const conCitas = porDiaList.filter((d) => d.total > 0);
+    return {
+      porDia: porDiaList,
+      mayor: conCitas.reduce((a, b) => (b.total > a.total ? b : a), conCitas[0]),
+      menor: conCitas.reduce((a, b) => (b.total < a.total ? b : a), conCitas[0]),
+      horas: datos.length ? Array.from({ length: hMax - hMin + 1 }, (_, i) => hMin + i) : [],
+      max: maxVal,
+      mapa: celdas,
+    };
+  }, [datos]);
+  const citas = (dow: number, hora: number) => mapa.get(`${dow}|${hora}`) ?? 0;
 
   return (
     <ChartCard
@@ -207,9 +226,14 @@ export function DemandaChart({ datos, ...extra }: PanelExtra & { datos: DemandaC
 }
 
 export function OcupacionChart({ datos, ...extra }: PanelExtra & { datos: Ocupacion[] }) {
-  const filas = datos.map((o) => ({
-    nombre: o.nombre, porcentaje: o.publicados > 0 ? Math.round((o.reservados / o.publicados) * 100) : 0,
-  }));
+  const filas = useMemo(
+    () =>
+      datos.map((o) => ({
+        nombre: o.nombre,
+        porcentaje: o.publicados > 0 ? Math.round((o.reservados / o.publicados) * 100) : 0,
+      })),
+    [datos]
+  );
   return (
     <ChartCard titulo="Ocupación de agenda" descripcion="Minutos reservados sobre minutos de atención publicados" vacio={filas.length === 0} {...extra}>
       <div className="h-72" role="img" aria-label="Ocupación de agenda por profesional">
