@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useCallback, useContext, useMemo } from "react";
 import type { Barberia } from "@/lib/barberia";
 import { tieneModulo, type ModuloCodigo } from "@/lib/modulos";
 
@@ -18,7 +18,8 @@ export function BarberiaProvider({
   aceptaPagos: boolean;
   children: React.ReactNode;
 }) {
-  return <BarberiaContext.Provider value={{ barberia, modulos, aceptaPagos }}>{children}</BarberiaContext.Provider>;
+  const value = useMemo(() => ({ barberia, modulos, aceptaPagos }), [barberia, modulos, aceptaPagos]);
+  return <BarberiaContext.Provider value={value}>{children}</BarberiaContext.Provider>;
 }
 
 function useBarberiaContext() {
@@ -51,5 +52,5 @@ export function useAceptaPagos(): boolean {
 /** Arma rutas internas de la barbería actual: href("/tienda") -> "/benjvmin/tienda". */
 export function useBarberiaHref() {
   const { slug } = useBarberia();
-  return (path = "") => `/${slug}${path}`;
+  return useCallback((path = "") => `/${slug}${path}`, [slug]);
 }

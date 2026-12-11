@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { purposeResena, verifyLink } from "@/lib/signed-links";
 import { cargarResenaPedido, cargarResenaReserva } from "@/lib/review-link";
 import { createServiceRoleClient } from "@/utils/supabase/service-role";
+import { CACHE_TAGS, invalidarTags } from "@/lib/cache-publico";
 
 const MAX_COMENTARIO = 1000;
 
@@ -49,6 +50,7 @@ export async function POST(request: Request) {
                 console.error("Error creating review:", error);
                 return NextResponse.json({ error: "No se pudo guardar la reseña" }, { status: 500 });
             }
+            invalidarTags(CACHE_TAGS.barberiaReviews(reserva.idBarberia), CACHE_TAGS.barberiaHome(reserva.idBarberia));
             return NextResponse.json({ success: true });
         }
 
@@ -71,6 +73,7 @@ export async function POST(request: Request) {
             console.error("Error creating review:", error);
             return NextResponse.json({ error: "No se pudo guardar la reseña" }, { status: 500 });
         }
+        invalidarTags(CACHE_TAGS.barberiaReviews(pedido.idBarberia), CACHE_TAGS.barberiaHome(pedido.idBarberia));
         return NextResponse.json({ success: true });
     } catch (error) {
         console.error("Error in POST /api/reviews/link:", error);

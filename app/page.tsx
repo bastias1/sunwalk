@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, BarChart3, CalendarCheck, Check, Clock, Mail, Star, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { createClient } from "@/utils/supabase/server";
-import { caracteristicasPlan, DIAS_PRUEBA, getPlanes } from "@/lib/planes";
+import { getPlanesPublicosCached } from "@/lib/cache-publico";
+import { caracteristicasPlan, DIAS_PRUEBA } from "@/lib/planes";
 import { formatCLP } from "@/lib/datetime";
 import { PLATAFORMA } from "@/lib/plataforma";
 import { HeaderPlataforma } from "@/components/plataforma/header";
@@ -36,8 +36,7 @@ function Seccion({ id, titulo, children, className = "" }: { id?: string; titulo
 }
 
 export default async function PlataformaHome() {
-  const supabase = await createClient();
-  const planes = await getPlanes(supabase);
+  const planes = await getPlanesPublicosCached();
   // El plan del medio se destaca como recomendado
   const destacado = planes.length >= 3 ? planes[1].id_plan : null;
 

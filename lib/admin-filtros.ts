@@ -32,14 +32,15 @@ const ORDEN: Record<string, (b: FilaBarberia) => string | number | null> = {
 /** Fila sin filtro de estado: sirve para contar cuántas hay de cada estado con los demás filtros puestos. */
 export function filtrarBarberias(filas: FilaBarberia[], p: ParamsBarberias, { sinEstado = false } = {}): FilaBarberia[] {
   const texto = (p.q ?? "").trim().toLowerCase();
-  const estados = new Set(GRUPOS_ESTADO.filter((g) => lista(p.estado).includes(g.clave)).flatMap((g) => g.incluye));
-  const planes = lista(p.plan);
+  const estadosElegidos = new Set(lista(p.estado));
+  const estados = new Set(GRUPOS_ESTADO.filter((g) => estadosElegidos.has(g.clave)).flatMap((g) => g.incluye));
+  const planes = new Set(lista(p.plan));
 
   const filtradas = filas.filter((b) => {
     const vence = b.suscripcion?.fecha_termino ?? null;
     return (
       (sinEstado || estados.size === 0 || estados.has(b.estado.clave)) &&
-      (planes.length === 0 || (b.plan !== null && planes.includes(b.plan))) &&
+      (planes.size === 0 || (b.plan !== null && planes.has(b.plan))) &&
       // Con rango de fechas, las que no vencen quedan fuera
       (!p.desde || (vence !== null && vence.slice(0, 10) >= p.desde)) &&
       (!p.hasta || (vence !== null && vence.slice(0, 10) <= p.hasta)) &&

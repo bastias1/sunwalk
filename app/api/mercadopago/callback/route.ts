@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { getStaffContext } from "@/lib/staff-context";
 import { canjearCodigo, guardarTokens, leerState, nombreDeCuenta } from "@/lib/mercadopago-oauth";
 import { createServiceRoleClient } from "@/utils/supabase/service-role";
+import { CACHE_TAGS, invalidarTags } from "@/lib/cache-publico";
 import { volverABarberia } from "../volver";
 
 /** Vuelta de Mercado Pago: guarda los tokens en Vault y crea el vínculo `barberia_mercadopago`. */
@@ -23,11 +24,14 @@ export async function GET(request: NextRequest) {
     const { data: duena } = await admin.from("barberia_mercadopago").select("id_barberia").eq("mp_user_id", tokens.userId).maybeSingle();
     if (duena && duena.id_barberia !== ctx.barberia.id_barberia) return volverABarberia(request, slug, "en-uso");
 
-    const idSecreto = await guardarTokens(admin, ctx.barberia.id_barberia, tokens);
+    const [idSecreto, cuenta] = await Promise.all([
+      guardarTokens(admin, ctx.barberia.id_barberia, tokens),
+      nombreDeCuenta(tokens.accessToken),
+    ]);
     const { error } = await admin.from("barberia_mercadopago").upsert({
       id_barberia: ctx.barberia.id_barberia,
       mp_user_id: tokens.userId,
-      cuenta: await nombreDeCuenta(tokens.accessToken),
+      cuenta,
       id_secreto: idSecreto,
       expira_at: tokens.expiraAt.toISOString(),
       estado: "conectada",
@@ -42,6 +46,7 @@ export async function GET(request: NextRequest) {
       return volverABarberia(request, slug, "en-uso");
     }
     if (error) throw error;
+    invalidarTags(CACHE_TAGS.barberiaPagos(ctx.barberia.id_barberia));
     return volverABarberia(request, slug, "ok");
   } catch (error) {
     console.error("Mercado Pago - error al vincular:", error);

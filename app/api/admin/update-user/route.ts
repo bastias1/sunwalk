@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServiceRoleClient } from '@/utils/supabase/service-role';
 import { requireAdmin } from '@/lib/admin-auth';
 import { tieneAgenda } from '@/lib/roles';
+import { CACHE_TAGS, invalidarTags } from '@/lib/cache-publico';
 
 const ROLES = ['admin', 'profesional'];
 
@@ -71,6 +72,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    invalidarTags(CACHE_TAGS.barberiaHome(idBarberia));
     return NextResponse.json({ success: true });
   } catch (error: unknown) {
     console.error('Error in update-user route:', error);

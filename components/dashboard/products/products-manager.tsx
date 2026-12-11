@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Product, getProducts, createProduct, updateProduct, deleteProduct, uploadProductImage, archiveProduct, restoreProduct, ingresarStock } from "@/lib/services/product-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,13 +30,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import Image from "next/image";
 import { DashboardTableSkeleton } from "@/components/dashboard/loading-skeletons";
+import { revalidarCacheBarberia } from "@/app/[slug]/dashboard/cache-actions";
 
 const CATEGORIAS_BASE = ["Accesorios", "Afeitado", "Barba", "Cuidado capilar", "Estilizado", "Kits"];
 
-export function ProductsManager() {
-    const { id_barberia: idBarberia } = useBarberia();
-    const [products, setProducts] = useState<Product[]>([]);
-    const [loading, setLoading] = useState(true);
+export function ProductsManager({ initialProducts }: { initialProducts?: Product[] }) {
+    const { id_barberia: idBarberia, slug } = useBarberia();
+    const [products, setProducts] = useState<Product[]>(initialProducts ?? []);
+    const [loading, setLoading] = useState(initialProducts === undefined);
     const [searchQuery, setSearchQuery] = useState("");
 
     // Form state
@@ -64,7 +65,8 @@ export function ProductsManager() {
     });
 
     useEffect(() => {
-        loadProducts();
+        if (initialProducts === undefined) loadProducts();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     async function loadProducts() {
@@ -167,6 +169,7 @@ export function ProductsManager() {
             }
             setIsDialogOpen(false);
             resetForm();
+            void revalidarCacheBarberia(slug, ["productos"]);
         } catch (error) {
             console.error("Error saving product:", error);
             toast.error("Error al guardar el producto");
@@ -181,6 +184,7 @@ export function ProductsManager() {
             await deleteProduct(id);
             setProducts(products.filter(p => p.id !== id));
             toast.success("Producto eliminado");
+            void revalidarCacheBarberia(slug, ["productos"]);
         } catch (error) {
             console.error("Error deleting product:", error);
             const errorMessage = error instanceof Error ? error.message : "Error al eliminar el producto";
@@ -207,6 +211,7 @@ export function ProductsManager() {
             if (archived) {
                 setProducts(products.map(p => p.id === id ? { ...p, activo: false } : p));
                 toast.success("Producto archivado - Ya no aparecerá en la tienda");
+                void revalidarCacheBarberia(slug, ["productos"]);
             }
         } catch (error) {
             console.error("Error archiving product:", error);
@@ -220,6 +225,7 @@ export function ProductsManager() {
             if (restored) {
                 setProducts(products.map(p => p.id === id ? { ...p, activo: true } : p));
                 toast.success("Producto restaurado - Ahora aparecerá en la tienda");
+                void revalidarCacheBarberia(slug, ["productos"]);
             }
         } catch (error) {
             console.error("Error restoring product:", error);
@@ -241,6 +247,7 @@ export function ProductsManager() {
             setProducts(products.map(p => p.id === ingreso.product.id ? { ...p, stock } : p));
             toast.success(`Ingreso registrado: ${ingreso.product.nombre} ahora tiene ${stock}`);
             setIngreso(null);
+            void revalidarCacheBarberia(slug, ["productos"]);
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "No se pudo registrar el ingreso");
         } finally {
@@ -250,15 +257,40 @@ export function ProductsManager() {
 
     // HU-09: activos con stock en o bajo su mínimo (los archivados no alertan)
     const esStockBajo = (p: Product) => p.activo !== false && p.stock <= (p.stock_minimo ?? 0);
-    const bajoStock = products.filter(esStockBajo);
+    const { bajoStock, activosCount, archivadosCount, valorInventario, categorias } = useMemo(() => {
+        const bajos: Product[] = [];
+        let activos = 0;
+        let archivados = 0;
+        let valor = 0;
+        const catSet = new Set(CATEGORIAS_BASE);
+        for (const p of products) {
+            catSet.add(p.categoria);
+            valor += p.precio * p.stock;
+            if (p.activo === false) {
+                archivados++;
+            } else {
+                activos++;
+                if (esStockBajo(p)) bajos.push(p);
+            }
+        }
+        return {
+            bajoStock: bajos,
+            activosCount: activos,
+            archivadosCount: archivados,
+            valorInventario: valor,
+            categorias: Array.from(catSet).sort(),
+        };
+    }, [products]);
 
-    // Categorías base más las que ya existen en el catálogo
-    const categorias = Array.from(new Set([...CATEGORIAS_BASE, ...products.map(p => p.categoria)])).sort();
-
-    const filteredProducts = products.filter(product =>
-        product.nombre.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        product.categoria.toLowerCase().includes(searchQuery.toLowerCase())
-    );
+    const filteredProducts = useMemo(() => {
+        const q = searchQuery.toLowerCase();
+        if (!q) return products;
+        return products.filter(
+            (product) =>
+                product.nombre.toLowerCase().includes(q) ||
+                product.categoria.toLowerCase().includes(q)
+        );
+    }, [products, searchQuery]);
 
     if (loading) {
         return <DashboardTableSkeleton />;
@@ -270,9 +302,9 @@ export function ProductsManager() {
             {/* Header Stats */}
             <div className="grid gap-4 md:grid-cols-4">
                 <StatCard titulo="Total Productos" valor={products.length} nota="En el catálogo" />
-                <StatCard titulo="Activos" valor={products.filter(p => p.activo !== false).length} nota="Visibles en tienda" className="text-green-600" />
-                <StatCard titulo="Archivados" valor={products.filter(p => p.activo === false).length} nota="Ocultos de tienda" className="text-orange-600" />
-                <StatCard titulo="Valor Inventario" valor={`$${products.reduce((acc, p) => acc + (p.precio * p.stock), 0).toLocaleString()}`} nota="Estimado" />
+                <StatCard titulo="Activos" valor={activosCount} nota="Visibles en tienda" className="text-green-600" />
+                <StatCard titulo="Archivados" valor={archivadosCount} nota="Ocultos de tienda" className="text-orange-600" />
+                <StatCard titulo="Valor Inventario" valor={`$${valorInventario.toLocaleString()}`} nota="Estimado" />
             </div>
 
             {bajoStock.length > 0 && (
@@ -395,6 +427,7 @@ export function ProductsManager() {
                                                     src={imagePreview}
                                                     alt="Preview"
                                                     fill
+                                                    sizes="320px"
                                                     className="object-cover rounded-md"
                                                 />
                                             ) : (
@@ -460,6 +493,7 @@ export function ProductsManager() {
                                                     src={product.imagen_url}
                                                     alt={product.nombre}
                                                     fill
+                                                    sizes="40px"
                                                     className="object-cover"
                                                 />
                                             ) : (

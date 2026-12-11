@@ -17,6 +17,8 @@ import { useRouter } from "next/navigation";
 import type { DaySchedule, HorarioBarbero } from "@/lib/services/schedule-service";
 import type { Sucursal } from "@/lib/barberia";
 import { toast } from "sonner";
+import { useBarberia } from "@/components/barberia-provider";
+import { revalidarCacheBarberia } from "@/app/[slug]/dashboard/cache-actions";
 
 interface WeeklyScheduleProps {
   barberId: string;
@@ -59,6 +61,7 @@ const PRESET_RANGES = [
 ];
 
 export function WeeklySchedule({ barberId, barberiaId, sucursales, initialSchedules }: WeeklyScheduleProps) {
+  const { slug } = useBarberia();
   const [schedules, setSchedules] = useState<DaySchedule[]>(initialSchedules);
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [sucursalId, setSucursalId] = useState<number | null>(sucursales[0]?.id_sucursal ?? null);
@@ -128,6 +131,7 @@ export function WeeklySchedule({ barberId, barberiaId, sucursales, initialSchedu
       setDialogOpen(false);
       setNewSchedule({ hora_inicio: "09:00", hora_fin: "18:00" });
       toast.success('Horario agregado correctamente');
+      void revalidarCacheBarberia(slug, ["home"]);
       router.refresh();
     } catch (error) {
       console.error('Error adding schedule:', error);
@@ -156,6 +160,7 @@ export function WeeklySchedule({ barberId, barberiaId, sucursales, initialSchedu
         }))
       );
 
+      void revalidarCacheBarberia(slug, ["home"]);
       router.refresh();
     } catch (error) {
       console.error('Error toggling schedule:', error);
@@ -187,6 +192,7 @@ export function WeeklySchedule({ barberId, barberiaId, sucursales, initialSchedu
       setDeleteDialogOpen(false);
       setScheduleToDelete(null);
       toast.success('Horario eliminado correctamente');
+      void revalidarCacheBarberia(slug, ["home"]);
       router.refresh();
     } catch (error) {
       console.error('Error deleting schedule:', error);

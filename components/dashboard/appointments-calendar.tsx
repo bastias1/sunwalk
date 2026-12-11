@@ -1,10 +1,10 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { addDays, addMonths, format } from "date-fns";
 import { es } from "date-fns/locale";
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from "lucide-react";
-import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { AppointmentCard } from "@/components/dashboard/appointment-card";
@@ -14,6 +14,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Appointment } from "@/lib/services/dashboard-service";
 import { DEFAULT_TZ, type Sucursal } from "@/lib/barberia";
 import { localDateString, todayIn } from "@/lib/datetime";
+
+// react-day-picker solo se descarga si el usuario abre la vista "Mes"
+const Calendar = dynamic(() => import("@/components/ui/calendar").then((m) => m.Calendar), { ssr: false });
 
 export type Vista = "dia" | "semana" | "mes";
 
@@ -69,10 +72,20 @@ export function AppointmentsCalendar({ appointments, vistaInicial, fechaInicial,
     return { conPendientes, conCitas };
   }, [porDia]);
 
-  // Resumen del mes visible
+  // Resumen del mes visible (memoizado; solo se calcula en vista "mes")
   const prefijoMes = format(month, "yyyy-MM");
-  const delMes = appointments.filter((a) => a.fecha.startsWith(prefijoMes) && a.estado !== "cancelada");
-  const pendientesMes = delMes.filter((a) => ACTIVAS.includes(a.estado)).length;
+  const { delMesCount, pendientesMes } = useMemo(() => {
+    if (vista !== "mes") return { delMesCount: 0, pendientesMes: 0 };
+    let total = 0;
+    let pendientes = 0;
+    for (const a of appointments) {
+      if (a.fecha.startsWith(prefijoMes) && a.estado !== "cancelada") {
+        total++;
+        if (ACTIVAS.includes(a.estado)) pendientes++;
+      }
+    }
+    return { delMesCount: total, pendientesMes: pendientes };
+  }, [appointments, prefijoMes, vista]);
 
   const delDia = porDia.get(localDateString(selected)) ?? [];
   const activasDia = delDia.filter((a) => a.estado !== "cancelada").length;
@@ -190,7 +203,7 @@ export function AppointmentsCalendar({ appointments, vistaInicial, fechaInicial,
           <Card className="md:sticky md:top-0">
             <CardHeader className="pb-0">
               <p className="text-sm text-muted-foreground">
-                {delMes.length} {delMes.length === 1 ? "cita" : "citas"} · {pendientesMes} por atender
+                {delMesCount} {delMesCount === 1 ? "cita" : "citas"} · {pendientesMes} por atender
               </p>
             </CardHeader>
             <CardContent className="px-2 sm:px-4">

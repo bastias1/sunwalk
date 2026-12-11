@@ -9,19 +9,26 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { CambiarCorreo } from "@/components/cuenta/cambiar-correo";
 
-export function ProfileForm() {
-    const [isLoading, setIsLoading] = useState(true);
+export interface InitialProfile {
+    nombre: string;
+    apellido: string;
+    email: string;
+    telefono: string;
+}
+
+export function ProfileForm({ initialProfile }: { initialProfile?: InitialProfile }) {
+    const [isLoading, setIsLoading] = useState(!initialProfile);
     const [isSaving, setIsSaving] = useState(false);
     const [formData, setFormData] = useState({
-        nombre: "",
-        apellido: "",
-        email: "", // Read-only
-        telefono: "",
+        nombre: initialProfile?.nombre ?? "",
+        apellido: initialProfile?.apellido ?? "",
+        email: initialProfile?.email ?? "", // Read-only
+        telefono: initialProfile?.telefono ?? "",
     });
 
     useEffect(() => {
-        fetchProfile();
-    }, []);
+        if (!initialProfile) fetchProfile();
+    }, [initialProfile]);
 
     const fetchProfile = async () => {
         try {

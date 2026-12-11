@@ -6,6 +6,7 @@ import { notificarSuscripcion } from "./notifications";
 import { mercadoPagoClient, registrarPagoCobro, type CobroMP } from "./pagos";
 import { MONTO_MINIMO_SUSCRIPCION } from "./planes";
 import { getSiteUrl } from "./signed-links";
+import { CACHE_TAGS, invalidarTags } from "./cache-publico";
 
 /*
  * Suscripción de la barbería con Mercado Pago (preapproval = cobro mensual
@@ -213,6 +214,7 @@ export async function aplicarPreapproval(supabase: SupabaseClient, pre: Preappro
         fecha_termino: sus.fecha_termino === null ? null : masTarde(sus.fecha_termino, sumarDias(hoyDe(opts), DIAS_GRACIA)),
       })
       .eq("id_suscripcion", sus.id_suscripcion);
+    invalidarTags(CACHE_TAGS.barberiaModulos(sus.id_barberia));
 
     // Cambio de plan: la preapproval anterior deja de cobrar
     if (sus.id_suscripcion_externa && sus.id_suscripcion_externa !== pre.id) {
@@ -254,6 +256,7 @@ export async function aplicarCobroSuscripcion(supabase: SupabaseClient, cobro: C
       .from("suscripcion")
       .update({ estado: "activa", fecha_termino: masTarde(sus.fecha_termino, nuevaFecha) })
       .eq("id_suscripcion", sus.id_suscripcion);
+    invalidarTags(CACHE_TAGS.barberiaModulos(sus.id_barberia));
   }
 }
 

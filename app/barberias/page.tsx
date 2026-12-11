@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { MapPin, Scissors, Search } from "lucide-react";
-import { createClient } from "@/utils/supabase/server";
+import { getBarberiasDirectorioCached } from "@/lib/cache-publico";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,14 +16,6 @@ export const metadata: Metadata = {
   description: "Encuentra tu barbería por nombre o comuna y reserva en línea.",
 };
 
-interface Fila {
-  slug: string;
-  nombre: string;
-  eslogan: string | null;
-  logo_url: string | null;
-  sucursal: { comuna: string; region: string | null; activa: boolean }[];
-}
-
 const TODAS = "todas";
 
 // Sin tildes ni mayúsculas: "valparaiso" encuentra "Valparaíso"
@@ -34,17 +26,10 @@ const normalizar = (texto: string) => texto.normalize("NFD").replace(/\p{M}/gu, 
  * (RLS oculta las suspendidas). Sin coincidencias se muestran las de la región elegida.
  */
 export default async function BarberiasPage({ searchParams }: { searchParams: Promise<{ q?: string; region?: string }> }) {
-  const { q = "", region = TODAS } = await searchParams;
-  const supabase = await createClient();
-  // shortcut: filtra en memoria (PostgREST corta en 1000 filas); pasar a una RPC con unaccent cuando haya cientos de barberías
-  const { data, error } = await supabase
-    .from("barberia")
-    .select("slug, nombre, eslogan, logo_url, sucursal (comuna, region, activa)")
-    .eq("activa", true)
-    .order("nombre");
-  if (error) console.error("Error fetching barberías:", error);
-
-  const barberias = ((data ?? []) as Fila[]).map((b) => ({ ...b, sucursal: b.sucursal.filter((s) => s.activa) }));
+  const [{ q = "", region = TODAS }, barberias] = await Promise.all([
+    searchParams,
+    getBarberiasDirectorioCached(),
+  ]);
   const regiones = [...new Set(barberias.flatMap((b) => b.sucursal.map((s) => s.region)).filter((r): r is string => !!r))].sort();
 
   const texto = normalizar(q);
@@ -106,7 +91,7 @@ export default async function BarberiasPage({ searchParams }: { searchParams: Pr
                       <span className="h-12 w-12 shrink-0 bg-muted flex items-center justify-center overflow-hidden">
                         {b.logo_url
                           // eslint-disable-next-line @next/next/no-img-element -- los logos pueden venir de cualquier host
-                          ? <img src={b.logo_url} alt="" className="h-full w-full object-contain" />
+                          ? <img src={b.logo_url} alt="" loading="lazy" decoding="async" width={48} height={48} className="h-full w-full object-contain" />
                           : <Scissors className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
                       </span>
                       <span className="min-w-0">

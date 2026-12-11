@@ -51,13 +51,10 @@ export async function EstadisticasVista({ slug, ctx, modo, searchParams, basePat
   const rango: Rango = { desde, hasta, gran };
   // El barbero ve solo lo suyo; el admin que atiende también, en esta vista (la del negocio es la otra)
   const filtros: FiltrosBI = propio ? { profesional: ctx.userId } : {};
-  // HU-25: solo el admin (vista del negocio) y con el módulo; un fallo no tumba el resto
-  const pronostico = !propio && tieneModulo(modulos, "pronostico")
-    ? await getPronostico(id, hoy).catch((e) => { console.error("[estadisticas] pronóstico:", e); return null; })
-    : null;
   let datos;
+  let pronostico = null;
   try {
-    const [ingresos, servicios, productos, demanda, ocupacion, resumen, opciones] = await Promise.all([
+    const [ingresos, servicios, productos, demanda, ocupacion, resumen, opciones, pron] = await Promise.all([
       getIngresos(id, rango, filtros),
       getRankingServicios(id, rango, filtros),
       propio ? Promise.resolve([]) : getRankingProductos(id, rango),
@@ -65,7 +62,12 @@ export async function EstadisticasVista({ slug, ctx, modo, searchParams, basePat
       getOcupacion(id, rango, filtros),
       getResumenMensual(id, rango, filtros),
       getOpcionesFiltro(id),
+      // HU-25: solo el admin (vista del negocio) y con el módulo; un fallo no tumba el resto
+      !propio && tieneModulo(modulos, "pronostico")
+        ? getPronostico(id, hoy).catch((e) => { console.error("[estadisticas] pronóstico:", e); return null; })
+        : Promise.resolve(null),
     ]);
+    pronostico = pron;
     datos = {
       ingresos, servicios, productos, demanda, ocupacion, resumen,
       opciones: propio ? { ...opciones, profesionales: [] } : opciones,

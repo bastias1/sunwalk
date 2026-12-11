@@ -2,7 +2,7 @@
 
 import { ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useBarberiaCart } from "@/lib/cart-store";
+import { useAddToCart } from "@/lib/cart-store";
 import { toast } from "sonner";
 
 type Props = {
@@ -26,7 +26,7 @@ export function AddToCartButton({
   fullWidth = true,
   size = "default",
 }: Props) {
-  const { addItem } = useBarberiaCart();
+  const addItem = useAddToCart();
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault(); // Prevent navigation if inside a Link

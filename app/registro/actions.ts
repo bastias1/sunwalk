@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { DEFAULT_TZ, isSlugValido } from "@/lib/barberia";
+import { CACHE_TAGS, invalidarTags } from "@/lib/cache-publico";
 import { VERSION_POLITICA } from "@/lib/plataforma";
 import { notificarBarberiaRegistrada } from "@/lib/notifications";
 
@@ -85,6 +86,7 @@ export async function registrarBarberia(input: RegistrarBarberiaInput): Promise<
   const { data: suscripcion } = await supabase.from("suscripcion").select("estado").eq("id_barberia", idBarberia).maybeSingle();
   const conPrueba = suscripcion?.estado === "prueba";
 
+  invalidarTags(CACHE_TAGS.barberiasLista, CACHE_TAGS.barberia(slug));
   if (user.email) await notificarBarberiaRegistrada(user.email, nombre, slug, conPrueba).catch((e) => console.error("[registro] correo de bienvenida:", e));
 
   redirect(conPrueba ? `/${slug}/dashboard` : `/${slug}/dashboard/suscripcion/pagar?plan=${input.idPlan}`);

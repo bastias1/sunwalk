@@ -12,28 +12,31 @@ import { ReviewCard, type PublicReview } from "./review-card";
 import { Loader2 } from "lucide-react";
 import { useBarberia } from "@/components/barberia-provider";
 
-export function ReviewsCarousel() {
+export function ReviewsCarousel({ initialReviews }: { initialReviews?: PublicReview[] }) {
     const { slug } = useBarberia();
-    const [reviews, setReviews] = useState<PublicReview[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [reviews, setReviews] = useState<PublicReview[]>(initialReviews ?? []);
+    const [loading, setLoading] = useState(initialReviews === undefined);
 
     useEffect(() => {
+        if (initialReviews !== undefined) return;
+        let activo = true;
         const fetchReviews = async () => {
             try {
                 const response = await fetch(`/api/reviews?barberia=${slug}&limit=20`);
                 const data = await response.json();
-                if (data.reviews) {
+                if (activo && data.reviews) {
                     // En el carrusel solo se muestran reseñas con comentario
                     setReviews(data.reviews.filter((r: PublicReview) => r.comentario).slice(0, 10));
                 }
             } catch (error) {
                 console.error("Error fetching reviews:", error);
             } finally {
-                setLoading(false);
+                if (activo) setLoading(false);
             }
         };
         fetchReviews();
-    }, [slug]);
+        return () => { activo = false; };
+    }, [slug, initialReviews]);
 
     if (loading) {
         return (

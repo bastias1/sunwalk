@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Service, getServices, createService, deleteService, toggleBarberService, getServicesByBarber, archiveService, restoreService } from "@/lib/services/service-service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { DashboardTableSkeleton } from "@/components/dashboard/loading-skeletons";
+import { revalidarCacheBarberia } from "@/app/[slug]/dashboard/cache-actions";
 
 interface ServicesManagerProps {
     barberId: string;
@@ -29,13 +30,21 @@ interface ServicesManagerProps {
     canManageCatalog: boolean;
     /** Tiene agenda propia: puede marcar los servicios que ofrece */
     isProfesional: boolean;
+    initialServices?: Service[];
+    initialBarberServiceIds?: number[];
 }
 
-export function ServicesManager({ barberId, canManageCatalog, isProfesional }: ServicesManagerProps) {
-    const { id_barberia: idBarberia } = useBarberia();
-    const [services, setServices] = useState<Service[]>([]);
-    const [barberServiceIds, setBarberServiceIds] = useState<number[]>([]);
-    const [loading, setLoading] = useState(true);
+export function ServicesManager({
+    barberId,
+    canManageCatalog,
+    isProfesional,
+    initialServices,
+    initialBarberServiceIds,
+}: ServicesManagerProps) {
+    const { id_barberia: idBarberia, slug } = useBarberia();
+    const [services, setServices] = useState<Service[]>(initialServices ?? []);
+    const [barberServiceIds, setBarberServiceIds] = useState<number[]>(initialBarberServiceIds ?? []);
+    const [loading, setLoading] = useState(initialServices === undefined);
     const [searchQuery, setSearchQuery] = useState("");
 
     // New service form state
@@ -51,7 +60,8 @@ export function ServicesManager({ barberId, canManageCatalog, isProfesional }: S
     const [noEliminable, setNoEliminable] = useState<Service | null>(null);
 
     useEffect(() => {
-        loadData();
+        if (initialServices === undefined) loadData();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [barberId]);
 
     async function loadData() {
@@ -98,6 +108,7 @@ export function ServicesManager({ barberId, canManageCatalog, isProfesional }: S
             setServices(services.filter(s => s.id !== id));
             setBarberServiceIds(barberServiceIds.filter(sid => sid !== id));
             toast.success("Servicio eliminado correctamente");
+            void revalidarCacheBarberia(slug, ["home"]);
         } catch (error) {
             console.error("Error deleting service:", error);
             const errorMessage = error instanceof Error ? error.message : "Error al eliminar el servicio";
@@ -117,6 +128,7 @@ export function ServicesManager({ barberId, canManageCatalog, isProfesional }: S
             if (archived) {
                 setServices(services.map(s => s.id === id ? { ...s, activo: false } : s));
                 toast.success("Servicio archivado - Ya no aparecerá en las reservas");
+                void revalidarCacheBarberia(slug, ["home"]);
             }
         } catch (error) {
             console.error("Error archiving service:", error);
@@ -130,6 +142,7 @@ export function ServicesManager({ barberId, canManageCatalog, isProfesional }: S
             if (restored) {
                 setServices(services.map(s => s.id === id ? { ...s, activo: true } : s));
                 toast.success("Servicio restaurado - Ahora aparecerá en las reservas");
+                void revalidarCacheBarberia(slug, ["home"]);
             }
         } catch (error) {
             console.error("Error restoring service:", error);
@@ -164,6 +177,7 @@ export function ServicesManager({ barberId, canManageCatalog, isProfesional }: S
                 setNewService({ nombre: "", precio: "", duracion: "" });
                 setIsDialogOpen(false);
                 toast.success("Servicio creado exitosamente");
+                void revalidarCacheBarberia(slug, ["home"]);
             }
         } catch (error) {
             console.error("Error creating service:", error);
@@ -173,9 +187,23 @@ export function ServicesManager({ barberId, canManageCatalog, isProfesional }: S
         }
     }
 
-    const filteredServices = services.filter(service =>
-        service.nombre.toLowerCase().includes(searchQuery.toLowerCase())
-    );
+    const barberServiceSet = useMemo(() => new Set(barberServiceIds), [barberServiceIds]);
+
+    const { activosCount, archivadosCount } = useMemo(() => {
+        let activos = 0;
+        let archivados = 0;
+        for (const s of services) {
+            if (s.activo === false) archivados++;
+            else activos++;
+        }
+        return { activosCount: activos, archivadosCount: archivados };
+    }, [services]);
+
+    const filteredServices = useMemo(() => {
+        const q = searchQuery.toLowerCase();
+        if (!q) return services;
+        return services.filter((service) => service.nombre.toLowerCase().includes(q));
+    }, [services, searchQuery]);
 
     if (loading) {
         return <DashboardTableSkeleton />;
@@ -187,8 +215,8 @@ export function ServicesManager({ barberId, canManageCatalog, isProfesional }: S
             <div className="grid gap-4 md:grid-cols-4">
                 <StatCard titulo="Mis Servicios" valor={barberServiceIds.length} nota="Servicios activos en tu perfil" />
                 <StatCard titulo="Total Catálogo" valor={services.length} nota="Servicios en el catálogo" />
-                <StatCard titulo="Activos" valor={services.filter(s => s.activo !== false).length} nota="Disponibles para reservar" className="text-green-600" />
-                <StatCard titulo="Archivados" valor={services.filter(s => s.activo === false).length} nota="Ocultos de reservas" className="text-orange-600" />
+                <StatCard titulo="Activos" valor={activosCount} nota="Disponibles para reservar" className="text-green-600" />
+                <StatCard titulo="Archivados" valor={archivadosCount} nota="Ocultos de reservas" className="text-orange-600" />
             </div>
 
             {/* Actions Bar */}
@@ -281,7 +309,7 @@ export function ServicesManager({ barberId, canManageCatalog, isProfesional }: S
                                     <div key={service.id} className={`grid grid-cols-12 gap-4 p-4 items-center hover:bg-muted/50 transition-colors group ${service.activo === false ? 'opacity-60 bg-muted/30' : ''}`}>
                                         <div className="col-span-2 sm:col-span-1 flex justify-center">
                                             <Checkbox
-                                                checked={barberServiceIds.includes(service.id)}
+                                                checked={barberServiceSet.has(service.id)}
                                                 onCheckedChange={(checked) => handleToggleService(service.id, checked as boolean)}
                                                 disabled={service.activo === false || !isProfesional}
                                             />

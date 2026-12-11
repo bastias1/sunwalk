@@ -102,6 +102,15 @@ export async function getBarberiasAdmin(supabase: SupabaseClient): Promise<FilaB
   };
   const barberos = contar(profesionales);
   const reservasMes = new Map(reservas.map((r) => [r.id_barberia, r.reservas_mes]));
+  const duenosPorBarberia = new Map<string, { nombre: string; email: string }[]>();
+  for (const e of equipo ?? []) {
+    const u = one<{ nombre: string; apellido: string | null; email: string }>(e.usuario);
+    if (!u) continue;
+    const item = { nombre: [u.nombre, u.apellido].filter(Boolean).join(" "), email: u.email };
+    const listaDuenos = duenosPorBarberia.get(e.id_barberia);
+    if (listaDuenos) listaDuenos.push(item);
+    else duenosPorBarberia.set(e.id_barberia, [item]);
+  }
 
   return (barberias ?? []).map((b) => {
     // La suscripción más reciente es la que rige
@@ -118,11 +127,7 @@ export async function getBarberiasAdmin(supabase: SupabaseClient): Promise<FilaB
       plan: sus ? nombrePlan.get(sus.id_plan) ?? null : null,
       // Una eliminada se filtra como suspendida, con su propia etiqueta
       estado: b.eliminada_at ? { ...estadoSuscripcion(sus, false), label: "Eliminada" } : estadoSuscripcion(sus, b.activa),
-      duenos: (equipo ?? [])
-        .filter((e) => e.id_barberia === b.id_barberia)
-        .map((e) => one<{ nombre: string; apellido: string | null; email: string }>(e.usuario))
-        .filter((u): u is { nombre: string; apellido: string | null; email: string } => !!u)
-        .map((u) => ({ nombre: [u.nombre, u.apellido].filter(Boolean).join(" "), email: u.email })),
+      duenos: duenosPorBarberia.get(b.id_barberia) ?? [],
       barberos: barberos.get(b.id_barberia) ?? 0,
       reservasMes: reservasMes.get(b.id_barberia) ?? 0,
     };

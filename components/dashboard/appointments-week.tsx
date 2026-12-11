@@ -35,8 +35,11 @@ const textoCitas = (n: number) => (n === 0 ? "Sin citas" : `${n} ${n === 1 ? "ci
 
 /** Vista semanal: tabla días × horas en escritorio; un día por slide en móvil. */
 export function AppointmentsWeek({ porDia, hoy, selected, onSelect }: AppointmentsWeekProps) {
-  const inicioSemana = startOfWeek(selected, { weekStartsOn: 1 });
-  const dias = Array.from({ length: 7 }, (_, i) => addDays(inicioSemana, i));
+  const inicioSemanaTime = startOfWeek(selected, { weekStartsOn: 1 }).getTime();
+  const dias = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDays(new Date(inicioSemanaTime), i)),
+    [inicioSemanaTime]
+  );
   const [detalleId, setDetalleId] = useState<number | null>(null);
 
   // La cita del detalle se toma de las props: tras Completar/Ausente llega actualizada
@@ -118,12 +121,28 @@ function SemanaTabla({
   hoy: Date;
   onAbrir: (id: number) => void;
 }) {
-  const citasSemana = dias.flatMap((d) => porDia.get(localDateString(d)) ?? []);
-  // Horas a mostrar: 09–19 como base, ampliadas si hay citas fuera de ese rango
-  const horasCitas = citasSemana.map((a) => Number(a.hora.slice(0, 2)));
-  const desde = Math.min(9, ...horasCitas);
-  const hasta = Math.max(19, ...horasCitas);
-  const horas = Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i);
+  const { horas, porDiaHora } = useMemo(() => {
+    const mapa = new Map<string, Appointment[]>();
+    let minHora = 9;
+    let maxHora = 19;
+    for (const d of dias) {
+      const fecha = localDateString(d);
+      const lista = porDia.get(fecha) ?? [];
+      for (const a of lista) {
+        const h = Number(a.hora.slice(0, 2));
+        if (h < minHora) minHora = h;
+        if (h > maxHora) maxHora = h;
+        const key = `${fecha}|${h}`;
+        const bucket = mapa.get(key);
+        if (bucket) bucket.push(a);
+        else mapa.set(key, [a]);
+      }
+    }
+    return {
+      horas: Array.from({ length: maxHora - minHora + 1 }, (_, i) => minHora + i),
+      porDiaHora: mapa,
+    };
+  }, [dias, porDia]);
 
   // Hora actual de la barbería; se calcula en el navegador (evita diferencias al hidratar)
   const [ahora, setAhora] = useState<{ fecha: string; hora: number; minuto: number } | null>(null);
@@ -182,14 +201,15 @@ function SemanaTabla({
                   {String(h).padStart(2, "0")}:00
                 </td>
                 {dias.map((dia) => {
-                  const citas = (porDia.get(localDateString(dia)) ?? []).filter((a) => Number(a.hora.slice(0, 2)) === h);
+                  const fechaDia = localDateString(dia);
+                  const citas = porDiaHora.get(`${fechaDia}|${h}`) ?? [];
                   return (
                     <td
                       key={dia.toISOString()}
                       className={cn("relative border-l p-1 align-top h-14", isSameDay(dia, hoy) && "bg-primary/5")}
                     >
                       {/* Línea de "ahora" en la celda de hoy */}
-                      {esHoraActual && ahora && localDateString(dia) === ahora.fecha && (
+                      {esHoraActual && ahora && fechaDia === ahora.fecha && (
                         <div
                           className="pointer-events-none absolute inset-x-0 z-10 flex items-center"
                           style={{ top: `${(ahora.minuto / 60) * 100}%` }}
@@ -257,7 +277,7 @@ function SemanaDeslizable({
   // Slides: domingo anterior + la semana + lunes siguiente. Llegar a uno de los
   // extremos elige ese día, que es de otra semana: el carrusel se vuelve a armar
   // en esa semana y se sigue deslizando sin cortes.
-  const slides = [addDays(dias[0], -1), ...dias, addDays(dias[6], 1)];
+  const slides = useMemo(() => [addDays(dias[0], -1), ...dias, addDays(dias[6], 1)], [dias]);
 
   // Al cambiar de semana el carrusel se vuelve a montar: el api anterior queda desconectado
   const apiVigente = api && api.rootNode().isConnected ? api : undefined;

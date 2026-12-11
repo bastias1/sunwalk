@@ -1,9 +1,7 @@
 import { notFound } from "next/navigation";
-import { getActiveProducts } from "@/lib/services/product-service";
 import { getBarberiaCached } from "@/lib/barberia-server";
+import { getProductosPublicosCached } from "@/lib/cache-publico";
 import { StoreClient } from "./store-client";
-
-export const dynamic = 'force-dynamic';
 
 export default async function StorePage({
   params,
@@ -12,12 +10,16 @@ export default async function StorePage({
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ q?: string }>;
 }) {
-  const barberia = await getBarberiaCached((await params).slug);
+  const [{ slug }, { q }] = await Promise.all([params, searchParams]);
+  const barberia = await getBarberiaCached(slug);
   if (!barberia) notFound();
 
-  const query = (await searchParams).q;
-  // Only fetch active products for the public store
-  const products = await getActiveProducts(barberia.id_barberia, query);
+  // Catálogo activo cacheado; el filtro por texto corre en memoria sobre el catálogo de la barbería
+  const allProducts = await getProductosPublicosCached(barberia.id_barberia);
+  const query = q?.trim().toLowerCase();
+  const products = query
+    ? allProducts.filter((p) => p.nombre.toLowerCase().includes(query))
+    : allProducts;
 
   return <StoreClient products={products} />;
 }

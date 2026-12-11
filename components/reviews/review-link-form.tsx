@@ -120,7 +120,7 @@ export function ReviewLinkForm({ tipo, id, token, productos = [] }: ReviewLinkFo
                         >
                             <div className="relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-md bg-muted">
                                 {producto.imagen_url ? (
-                                    <Image src={producto.imagen_url} alt={producto.nombre} fill className="object-cover" />
+                                    <Image src={producto.imagen_url} alt={producto.nombre} fill sizes="48px" className="object-cover" />
                                 ) : (
                                     <div className="flex h-full items-center justify-center">
                                         <Package className="h-4 w-4 text-muted-foreground" />

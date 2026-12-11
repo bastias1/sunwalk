@@ -6,9 +6,21 @@ export const esModificable = (r: Reserva, ahora: number) =>
 
 /** Próximas (modificables, la más cercana primero) y anteriores (el resto, la más reciente primero). */
 export function separarReservas<T extends Reserva>(reservas: T[], ahora: number) {
-  const porFecha = (a: T, b: T) => Date.parse(a.fecha_hora_inicio) - Date.parse(b.fecha_hora_inicio);
+  const proximasConTs: Array<{ r: T; ts: number }> = [];
+  const anterioresConTs: Array<{ r: T; ts: number }> = [];
+
+  for (const r of reservas) {
+    const ts = Date.parse(r.fecha_hora_inicio);
+    const modificable = r.barberia_activa && (r.estado === "pendiente" || r.estado === "confirmada") && ts > ahora;
+    if (modificable) proximasConTs.push({ r, ts });
+    else anterioresConTs.push({ r, ts });
+  }
+
+  proximasConTs.sort((a, b) => a.ts - b.ts);
+  anterioresConTs.sort((a, b) => b.ts - a.ts);
+
   return {
-    proximas: reservas.filter((r) => esModificable(r, ahora)).sort(porFecha),
-    anteriores: reservas.filter((r) => !esModificable(r, ahora)).sort((a, b) => porFecha(b, a)),
+    proximas: proximasConTs.map((x) => x.r),
+    anteriores: anterioresConTs.map((x) => x.r),
   };
 }

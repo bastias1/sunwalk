@@ -81,6 +81,44 @@ const bottomItems: NavItem[] = [
   { href: "/clientes", icon: Users, label: "Clientes" },
 ];
 
+function SidebarNavLink({
+  item,
+  href,
+  isActive,
+  citasHoy,
+  onNavigate,
+}: {
+  item: NavItem;
+  href: string;
+  isActive: boolean;
+  citasHoy: number;
+  onNavigate: () => void;
+}) {
+  return (
+    <Link
+      href={href}
+      onClick={onNavigate}
+      className={cn(
+        "relative flex items-center gap-3 px-4 py-2 rounded-md transition-all duration-200 text-sm",
+        isActive
+          ? "bg-sidebar-accent text-sidebar-primary font-medium"
+          : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+      )}
+    >
+      {isActive && (
+        <span className="absolute left-0 top-1 bottom-1 w-0.5 bg-sidebar-primary rounded-full" />
+      )}
+      <item.icon className={cn("h-4 w-4 flex-shrink-0", isActive && "text-sidebar-primary")} />
+      <span>{item.label}</span>
+      {item.href === "/citas" && citasHoy > 0 && (
+        <span className="ml-auto rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground">
+          {citasHoy}
+        </span>
+      )}
+    </Link>
+  );
+}
+
 export function DashboardSidebar({ barber, rol, barberiaNombre, citasHoy, esProfesional }: DashboardSidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -99,32 +137,7 @@ export function DashboardSidebar({ barber, rol, barberiaNombre, citasHoy, esProf
     router.refresh();
   };
 
-  const NavLink = ({ item }: { item: NavItem }) => {
-    const isActive = pathname === dashboardHref(item.href);
-    return (
-      <Link
-        href={dashboardHref(item.href)}
-        onClick={() => setMobileMenuOpen(false)}
-        className={cn(
-          "relative flex items-center gap-3 px-4 py-2 rounded-md transition-all duration-200 text-sm",
-          isActive
-            ? "bg-sidebar-accent text-sidebar-primary font-medium"
-            : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
-        )}
-      >
-        {isActive && (
-          <span className="absolute left-0 top-1 bottom-1 w-0.5 bg-sidebar-primary rounded-full" />
-        )}
-        <item.icon className={cn("h-4 w-4 flex-shrink-0", isActive && "text-sidebar-primary")} />
-        <span>{item.label}</span>
-        {item.href === "/citas" && citasHoy > 0 && (
-          <span className="ml-auto rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground">
-            {citasHoy}
-          </span>
-        )}
-      </Link>
-    );
-  };
+  const closeMobile = () => setMobileMenuOpen(false);
 
   return (
     <>
@@ -207,7 +220,14 @@ export function DashboardSidebar({ barber, rol, barberiaNombre, citasHoy, esProf
               Principal
             </div>
             {principalItems.filter(visible).map((item) => (
-              <NavLink key={item.href} item={item} />
+              <SidebarNavLink
+                key={item.href}
+                item={item}
+                href={dashboardHref(item.href)}
+                isActive={pathname === dashboardHref(item.href)}
+                citasHoy={citasHoy}
+                onNavigate={closeMobile}
+              />
             ))}
           </div>
 
@@ -223,7 +243,14 @@ export function DashboardSidebar({ barber, rol, barberiaNombre, citasHoy, esProf
               </AccordionTrigger>
               <AccordionContent className="pt-1 pb-0 space-y-1">
                 {managementItems.map((item) => (
-                  <NavLink key={item.href} item={item} />
+                  <SidebarNavLink
+                    key={item.href}
+                    item={item}
+                    href={dashboardHref(item.href)}
+                    isActive={pathname === dashboardHref(item.href)}
+                    citasHoy={citasHoy}
+                    onNavigate={closeMobile}
+                  />
                 ))}
               </AccordionContent>
             </AccordionItem>
@@ -238,7 +265,14 @@ export function DashboardSidebar({ barber, rol, barberiaNombre, citasHoy, esProf
                 </AccordionTrigger>
                 <AccordionContent className="pt-1 pb-0 space-y-1">
                   {adminItems.filter(visible).map((item) => (
-                    <NavLink key={item.href} item={item} />
+                    <SidebarNavLink
+                      key={item.href}
+                      item={item}
+                      href={dashboardHref(item.href)}
+                      isActive={pathname === dashboardHref(item.href)}
+                      citasHoy={citasHoy}
+                      onNavigate={closeMobile}
+                    />
                   ))}
                 </AccordionContent>
               </AccordionItem>

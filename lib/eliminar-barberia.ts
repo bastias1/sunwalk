@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { notificarCambioReserva } from "./notifications";
 import { cancelar, ultimaSuscripcion, type OpcionesSuscripcion } from "./suscripcion";
+import { CACHE_TAGS, invalidarTags } from "./cache-publico";
 import type { ResultadoAccion } from "./utils";
 
 const NO_PROPIETARIO = "Solo el propietario puede eliminar la barbería";
@@ -17,20 +18,22 @@ export async function eliminarBarberiaDe(
   { idBarberia, idUsuario }: { idBarberia: string; idUsuario: string },
   opts?: OpcionesSuscripcion,
 ): Promise<ResultadoAccion> {
-  const { data: barberia } = await admin.from("barberia").select("id_propietario, eliminada_at").eq("id_barberia", idBarberia).maybeSingle();
+  const { data: barberia } = await admin.from("barberia").select("slug, id_propietario, eliminada_at").eq("id_barberia", idBarberia).maybeSingle();
   if (!barberia || barberia.id_propietario !== idUsuario || barberia.eliminada_at) return { success: false, error: NO_PROPIETARIO };
 
   // La RPC lo vuelve a comprobar; aquí para no cancelar el cobro de una barbería que no se podrá eliminar
-  const { count, error: errorPedidos } = await admin
-    .from("pedido")
-    .select("id_pedido", { count: "exact", head: true })
-    .eq("id_barberia", idBarberia)
-    .eq("estado_pago", "pagado")
-    .not("estado", "in", "(entregado,cancelado)");
+  const [{ count, error: errorPedidos }, conCobro] = await Promise.all([
+    admin
+      .from("pedido")
+      .select("id_pedido", { count: "exact", head: true })
+      .eq("id_barberia", idBarberia)
+      .eq("estado_pago", "pagado")
+      .not("estado", "in", "(entregado,cancelado)"),
+    ultimaSuscripcion(admin, idBarberia, { conCobro: true }),
+  ]);
   if (errorPedidos) return { success: false, error: FALLO };
   if (count) return { success: false, error: PENDIENTES };
 
-  const conCobro = await ultimaSuscripcion(admin, idBarberia, { conCobro: true });
   if (conCobro?.id_suscripcion_externa) {
     // Corta solo la renovación: si lo que sigue falla, la barbería conserva su vigencia
     const corte = await cancelar(admin, idBarberia, opts);
@@ -43,8 +46,23 @@ export async function eliminarBarberiaDe(
     return { success: false, error: error.message === "PEDIDOS_PENDIENTES" ? PENDIENTES : FALLO };
   }
 
-  for (const id of (citas ?? []) as number[]) {
-    await notificarCambioReserva(id, "cancelada").catch((e) => console.error("[eliminar barbería] aviso de cita:", e));
+  invalidarTags(
+    CACHE_TAGS.barberiasLista,
+    CACHE_TAGS.barberia(barberia.slug),
+    CACHE_TAGS.barberiaHome(idBarberia),
+    CACHE_TAGS.barberiaModulos(idBarberia),
+    CACHE_TAGS.barberiaPagos(idBarberia),
+    CACHE_TAGS.barberiaProductos(idBarberia),
+  );
+
+  // Enviar avisos en lotes acotados de 5 en paralelo para evitar timeouts con muchas citas
+  const ids = (citas ?? []) as number[];
+  for (let i = 0; i < ids.length; i += 5) {
+    await Promise.allSettled(
+      ids.slice(i, i + 5).map((id) =>
+        notificarCambioReserva(id, "cancelada").catch((e) => console.error("[eliminar barbería] aviso de cita:", e))
+      )
+    );
   }
   return { success: true };
 }

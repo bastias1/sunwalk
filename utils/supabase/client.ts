@@ -1,4 +1,5 @@
 import { createBrowserClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { opcionesCookie, RECORDAR_COOKIE, sesionPersistente } from "@/lib/sesion";
 
 type CookieOptions = {
@@ -28,8 +29,13 @@ function escribirCookie(name: string, value: string, options: CookieOptions = {}
   document.cookie = cookie;
 }
 
-export function createClient() {
-  return createBrowserClient(
+let browserClient: SupabaseClient | null = null;
+
+export function createClient(): SupabaseClient {
+  if (typeof window !== "undefined" && browserClient) {
+    return browserClient;
+  }
+  const client = createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
@@ -47,4 +53,8 @@ export function createClient() {
       },
     }
   );
+  if (typeof window !== "undefined") {
+    browserClient = client;
+  }
+  return client;
 }

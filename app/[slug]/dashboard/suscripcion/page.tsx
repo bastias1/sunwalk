@@ -1,38 +1,67 @@
+import { Suspense } from "react";
 import { CreditCard, Check, Receipt } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { SuscripcionAcciones } from "@/components/dashboard/suscripcion-acciones";
 import { requireStaff } from "@/lib/staff-context";
 import { getModulosCached } from "@/lib/barberia-server";
+import { getPlanesPublicosCached } from "@/lib/cache-publico";
 import { createClient } from "@/utils/supabase/server";
 import { createServiceRoleClient } from "@/utils/supabase/service-role";
 import { estadoSuscripcion, sincronizarCobros, ultimaSuscripcion } from "@/lib/suscripcion";
-import { caracteristicasPlan, getPlanes, MODULO_LABEL } from "@/lib/planes";
+import { caracteristicasPlan, MODULO_LABEL } from "@/lib/planes";
 import { formatCLP, formatFecha } from "@/lib/datetime";
 import { tieneModulo, type ModuloCodigo } from "@/lib/modulos";
 
 export const dynamic = "force-dynamic";
+
+async function PagosSuscripcion({ idBarberia, idSuscripcionExterna }: { idBarberia: string; idSuscripcionExterna: string | null }) {
+  const supabase = await createClient();
+  // Respaldo del webhook: sincroniza cobros de Mercado Pago sin bloquear el resto de la página
+  if (idSuscripcionExterna) {
+    await sincronizarCobros(createServiceRoleClient(), idSuscripcionExterna);
+  }
+  const { data: pagos } = await supabase
+    .from("pago")
+    .select("id_pago, monto, estado, created_at")
+    .eq("id_barberia", idBarberia)
+    .eq("concepto", "suscripcion")
+    .order("created_at", { ascending: false })
+    .limit(6);
+
+  if (!pagos?.length) return null;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Receipt className="h-5 w-5" />Pagos</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {pagos.map((p) => (
+          <div key={p.id_pago} className="flex items-center justify-between text-sm border-b last:border-0 pb-2 last:pb-0">
+            <span>{new Date(p.created_at).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Santiago" })}</span>
+            <span className="flex items-center gap-3">
+              {formatCLP(Number(p.monto))}
+              <Badge variant={p.estado === "aprobado" ? "default" : p.estado === "rechazado" ? "destructive" : "secondary"}>{p.estado}</Badge>
+            </span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
 
 export default async function SuscripcionPage({ params }: { params: Promise<{ slug: string }> }) {
   const ctx = await requireStaff((await params).slug, { admin: true });
   const idBarberia = ctx.barberia.id_barberia;
   const supabase = await createClient();
 
-  // Respaldo del webhook: registra los cobros de Mercado Pago que aún no estén en `pago`
-  const conCobro = await ultimaSuscripcion(supabase, idBarberia, { conCobro: true });
-  if (conCobro?.id_suscripcion_externa) await sincronizarCobros(createServiceRoleClient(), conCobro.id_suscripcion_externa);
-
-  const [sus, planes, modulos, { data: pagos }, usos] = await Promise.all([
+  const [sus, conCobro, planes, modulos, usos] = await Promise.all([
     ultimaSuscripcion(supabase, idBarberia),
-    getPlanes(supabase),
+    ultimaSuscripcion(supabase, idBarberia, { conCobro: true }),
+    getPlanesPublicosCached(),
     getModulosCached(idBarberia),
-    supabase
-      .from("pago")
-      .select("id_pago, monto, estado, created_at")
-      .eq("id_barberia", idBarberia)
-      .eq("concepto", "suscripcion")
-      .order("created_at", { ascending: false })
-      .limit(6),
     Promise.all([
       supabase.from("profesional").select("id_profesional", { count: "exact", head: true }).eq("id_barberia", idBarberia).eq("activo", true),
       supabase.from("sucursal").select("id_sucursal", { count: "exact", head: true }).eq("id_barberia", idBarberia).eq("activa", true),
@@ -133,24 +162,21 @@ export default async function SuscripcionPage({ params }: { params: Promise<{ sl
         </CardContent>
       </Card>
 
-      {!!pagos?.length && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2"><Receipt className="h-5 w-5" />Pagos</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {pagos.map((p) => (
-              <div key={p.id_pago} className="flex items-center justify-between text-sm border-b last:border-0 pb-2 last:pb-0">
-                <span>{new Date(p.created_at).toLocaleDateString("es-CL", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Santiago" })}</span>
-                <span className="flex items-center gap-3">
-                  {formatCLP(Number(p.monto))}
-                  <Badge variant={p.estado === "aprobado" ? "default" : p.estado === "rechazado" ? "destructive" : "secondary"}>{p.estado}</Badge>
-                </span>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+      <Suspense
+        fallback={
+          <Card>
+            <CardHeader>
+              <Skeleton className="h-6 w-28" />
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Skeleton className="h-5 w-full" />
+              <Skeleton className="h-5 w-full" />
+            </CardContent>
+          </Card>
+        }
+      >
+        <PagosSuscripcion idBarberia={idBarberia} idSuscripcionExterna={conCobro?.id_suscripcion_externa ?? null} />
+      </Suspense>
     </div>
   );
 }

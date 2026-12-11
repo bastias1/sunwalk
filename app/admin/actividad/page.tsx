@@ -58,8 +58,8 @@ export default async function AdminActividad({
 
   // Nombres de las barberías y planes afectados, para mostrarlos en cada fila
   const filas = (data ?? []) as FilaBitacora[];
-  const idsBarberia = filas.filter((f) => f.entidad === "barberia").map((f) => f.id_entidad);
-  const idsPlan = filas.filter((f) => f.entidad === "plan").map((f) => Number(f.id_entidad));
+  const idsBarberia = [...new Set(filas.filter((f) => f.entidad === "barberia").map((f) => f.id_entidad))];
+  const idsPlan = [...new Set(filas.filter((f) => f.entidad === "plan").map((f) => Number(f.id_entidad)))];
   const [{ data: barberias }, { data: planes }] = await Promise.all([
     idsBarberia.length ? supabase.from("barberia").select("id_barberia, nombre").in("id_barberia", idsBarberia) : Promise.resolve({ data: [] }),
     idsPlan.length ? supabase.from("plan_suscripcion").select("id_plan, nombre").in("id_plan", idsPlan) : Promise.resolve({ data: [] }),

@@ -2,8 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_TZ, formatPlazo } from "./barberia";
 import { fromZoned } from "./datetime";
 import { notificarCambioReserva } from "./notifications";
-
-import type { ResultadoAccion } from "./utils";
+import { one, type ResultadoAccion } from "./utils";
 
 export interface NuevaHora {
   fecha: string; // YYYY-MM-DD local de la sucursal
@@ -32,8 +31,12 @@ export async function cambiarReservaCliente(supabase: SupabaseClient, idReserva:
 
   if (error) {
     if (error.message.includes("FUERA_DE_PLAZO")) {
-      const { data: reserva } = await supabase.from("reserva").select("id_barberia").eq("id_reserva", idReserva).maybeSingle();
-      const { data: barberia } = await supabase.from("barberia").select("plazo_cancelacion_min").eq("id_barberia", reserva?.id_barberia ?? "").maybeSingle();
+      const { data: reserva } = await supabase
+        .from("reserva")
+        .select("barberia:barberia!reserva_barberia_fkey (plazo_cancelacion_min)")
+        .eq("id_reserva", idReserva)
+        .maybeSingle();
+      const barberia = one<{ plazo_cancelacion_min: number }>(reserva?.barberia);
       const plazo = barberia ? ` Se aceptan cambios hasta ${formatPlazo(barberia.plazo_cancelacion_min)} antes de la cita.` : "";
       return { success: false, error: `Ya no es posible ${nueva ? "cambiar la hora" : "cancelar"} esta cita.${plazo}` };
     }

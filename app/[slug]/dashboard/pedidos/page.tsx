@@ -13,16 +13,20 @@ export default async function PedidosPage({
     params: Promise<{ slug: string }>;
     searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }) {
-    const ctx = await requireStaff((await params).slug, { admin: true });
-    if (!tieneModulo(await getModulosCached(ctx.barberia.id_barberia), "ecommerce")) {
+    const [{ slug }, resolvedSearchParams] = await Promise.all([params, searchParams]);
+    const ctx = await requireStaff(slug, { admin: true });
+    const idBarberia = ctx.barberia.id_barberia;
+    const [modulos, aceptaPagos] = await Promise.all([
+        getModulosCached(idBarberia),
+        getAceptaPagosCached(idBarberia),
+    ]);
+    if (!tieneModulo(modulos, "ecommerce")) {
         return <ModuloFueraDelPlan slug={ctx.barberia.slug} modulo="ecommerce" />;
     }
 
     const supabase = await createClient();
-    const idBarberia = ctx.barberia.id_barberia;
 
     // Parse search params
-    const resolvedSearchParams = await searchParams;
     const page = Number(resolvedSearchParams.page) || 1;
     const status = resolvedSearchParams.status as string | undefined;
     const delivery = resolvedSearchParams.delivery as string | undefined;
@@ -77,20 +81,19 @@ export default async function PedidosPage({
     const from = (page - 1) * ITEMS_PER_PAGE;
     const to = from + ITEMS_PER_PAGE - 1;
 
-    const { data: pedidos, error, count } = await query
-        .order("id_pedido", { ascending: false })
-        .range(from, to);
+    const [{ data: pedidos, error, count }, { data: paidOrders }] = await Promise.all([
+        query.order("id_pedido", { ascending: false }).range(from, to),
+        // Total sales: paid orders only (not filtered)
+        supabase
+            .from("pedido")
+            .select("monto_total")
+            .eq("id_barberia", idBarberia)
+            .eq("estado_pago", "pagado"),
+    ]);
 
     if (error) {
         console.error("Error fetching orders:", JSON.stringify(error, null, 2));
     }
-
-    // Total sales: paid orders only (not filtered)
-    const { data: paidOrders } = await supabase
-        .from("pedido")
-        .select("monto_total")
-        .eq("id_barberia", idBarberia)
-        .eq("estado_pago", "pagado");
 
     const totalSales = paidOrders?.reduce((acc, sale) => acc + Number(sale.monto_total || 0), 0) || 0;
 
@@ -99,7 +102,7 @@ export default async function PedidosPage({
     return (
         <div className="p-6">
             <h1 className="text-3xl font-bold mb-6">Gestión de Pedidos</h1>
-            {!(await getAceptaPagosCached(idBarberia)) && (
+            {!aceptaPagos && (
                 <div className="mb-6"><AvisoSinMercadoPago slug={ctx.barberia.slug} /></div>
             )}
             <PedidosClient

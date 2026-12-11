@@ -1,8 +1,12 @@
+import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { opcionesCookie, RECORDAR_COOKIE, sesionPersistente } from "@/lib/sesion";
 
-export async function createClient() {
+/**
+ * Cliente Supabase de servidor con sesión por cookies, deduplicado por request con React.cache().
+ */
+export const createClient = cache(async () => {
   const cookieStore = await cookies();
 
   // Create a server's supabase client with newly configured cookie,
@@ -31,4 +35,11 @@ export async function createClient() {
       },
     }
   );
-}
+});
+
+/** Usuario autenticado cacheado por request (evita múltiples llamadas a auth.getUser() entre layout y página). */
+export const getUserCached = cache(async () => {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  return user;
+});

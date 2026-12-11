@@ -8,10 +8,9 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ReviewsCarousel } from "@/components/reviews/reviews-carousel";
 import Link from "next/link";
 import { ArrowRight, Clock, Instagram, MapPin, ShoppingBag, Star } from "lucide-react";
-import { createClient } from "@/utils/supabase/server";
-import { getSucursales } from "@/lib/barberia";
 import { getBarberiaCached, getModulosCached } from "@/lib/barberia-server";
-import { getHorarioResumen, instagramUrl, mapaEmbedUrl } from "@/lib/barberia-publica";
+import { getHomeDataCached } from "@/lib/cache-publico";
+import { instagramUrl, mapaEmbedUrl } from "@/lib/barberia-publica";
 import { PLATAFORMA } from "@/lib/plataforma";
 import { tieneModulo } from "@/lib/modulos";
 import { SECCION_NOMBRE, type SeccionId } from "@/lib/apariencia";
@@ -33,35 +32,18 @@ export default async function BarberiaHome({ params }: { params: Promise<{ slug:
   const barberia = await getBarberiaCached(slug);
   if (!barberia) notFound();
 
-  const supabase = await createClient();
-  const [sucursales, horario, { data: productos }, { data: servicios }, { data: equipo }, modulos, { data: resumen }] = await Promise.all([
-    getSucursales(supabase, barberia.id_barberia),
-    getHorarioResumen(supabase, barberia.id_barberia),
-    supabase
-      .from("producto")
-      .select("id_producto, nombre, precio, imagen_url")
-      .eq("id_barberia", barberia.id_barberia)
-      .eq("activo", true)
-      .order("created_at", { ascending: false })
-      .limit(4),
-    supabase
-      .from("servicio")
-      .select("id_servicio, nombre, descripcion, precio, duracion_min")
-      .eq("id_barberia", barberia.id_barberia)
-      .eq("activo", true)
-      .order("id_servicio"),
-    supabase.rpc("profesionales_publicos", { p_barberia: barberia.id_barberia }),
-    getModulosCached(barberia.id_barberia),
-    // HU-11: promedio y número de reseñas de la barbería
-    supabase.rpc("resumen_resenas", { p_barberia: barberia.id_barberia }).maybeSingle<{ promedio: number | null; total: number }>(),
-  ]);
-  const conTienda = !!productos?.length && tieneModulo(modulos, "ecommerce");
+  const modulos = await getModulosCached(barberia.id_barberia);
+  const conEcommerce = tieneModulo(modulos, "ecommerce");
+  const { sucursales, horario, productos, servicios, barberos, resumen, reviews } = await getHomeDataCached(
+    barberia.id_barberia,
+    conEcommerce
+  );
+  const conTienda = productos.length > 0 && conEcommerce;
   const conAgenda = tieneModulo(modulos, "agenda");
 
   const principal = sucursales[0];
   const parrafos = (barberia.descripcion ?? "").split(/\n\s*\n/).filter(Boolean);
   const hayResumen = resumen && resumen.total > 0 && resumen.promedio !== null;
-  const barberos = (equipo ?? []) as { id_profesional: string; nombre_visible: string; profile_image: string | null; especialidad: string | null }[];
 
   // Cada sección es falsa si no tiene contenido; el orden y la visibilidad los pone DisenoHome
   const nodos: Record<SeccionId, React.ReactNode> = {
@@ -201,7 +183,7 @@ export default async function BarberiaHome({ params }: { params: Promise<{ slug:
 
     opiniones: (
       <Seccion titulo={SECCION_NOMBRE.opiniones}>
-        <ReviewsCarousel />
+        <ReviewsCarousel initialReviews={reviews} />
       </Seccion>
     ),
 
@@ -214,7 +196,7 @@ export default async function BarberiaHome({ params }: { params: Promise<{ slug:
                 <div className="aspect-square bg-muted">
                   {p.imagen_url && (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.imagen_url} alt="" loading="lazy" className="size-full object-cover" />
+                    <img src={p.imagen_url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
                   )}
                 </div>
                 <div className="p-4">
@@ -238,10 +220,10 @@ export default async function BarberiaHome({ params }: { params: Promise<{ slug:
       {barberia.logo_url && (
         <div className="mb-8">
           {/* eslint-disable-next-line @next/next/no-img-element -- los logos pueden venir de cualquier host */}
-          <img src={barberia.logo_url} alt={`Logo ${barberia.nombre}`} className={`h-20 max-w-64 object-contain object-left sm:h-28 ${barberia.logo_oscuro_url ? "dark:hidden" : ""}`} />
+          <img src={barberia.logo_url} alt={`Logo ${barberia.nombre}`} fetchPriority="high" decoding="async" className={`h-20 max-w-64 object-contain object-left sm:h-28 ${barberia.logo_oscuro_url ? "dark:hidden" : ""}`} />
           {barberia.logo_oscuro_url && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={barberia.logo_oscuro_url} alt={`Logo ${barberia.nombre}`} className="hidden h-20 max-w-64 object-contain object-left sm:h-28 dark:block" />
+            <img src={barberia.logo_oscuro_url} alt={`Logo ${barberia.nombre}`} decoding="async" className="hidden h-20 max-w-64 object-contain object-left sm:h-28 dark:block" />
           )}
         </div>
       )}

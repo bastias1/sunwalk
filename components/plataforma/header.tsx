@@ -1,11 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ModeToggle } from "@/components/mode-toggle";
 import { Marca } from "./marca";
-import { MenuMovil, type EnlaceNav } from "./menu-movil";
+import type { EnlaceNav } from "./menu-movil";
 import { MenuCuenta, useSesion } from "./menu-cuenta";
+
+const MenuMovil = dynamic(() => import("./menu-movil").then((m) => m.MenuMovil), { ssr: false });
 
 const ENLACES_LANDING: EnlaceNav[] = [
   { href: "/#producto", label: "Producto" },

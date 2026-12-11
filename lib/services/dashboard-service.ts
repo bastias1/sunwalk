@@ -103,8 +103,13 @@ function reservasDelBarbero(supabase: Awaited<ReturnType<typeof createClient>>, 
     .eq('id_profesional', barberId);
 }
 
-async function countReservas(idBarberia: string, barberId: string, desde: string, hasta: string) {
-  const supabase = await createClient();
+async function countReservas(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  idBarberia: string,
+  barberId: string,
+  desde: string,
+  hasta: string,
+) {
   const { count } = await supabase
     .from('reserva')
     .select('id_reserva', { count: 'exact', head: true })
@@ -132,21 +137,18 @@ export async function countCitasPorAtenderHoy(idBarberia: string, barberId: stri
 }
 
 /**
- * Get dashboard statistics for a barber
+ * Versión ligera para las 4 tarjetas de QuickStats: omite los conteos semanales/mensuales que no se muestran.
  */
-export async function getDashboardStats(idBarberia: string, barberId: string): Promise<DashboardStats> {
+export async function getQuickDashboardStats(idBarberia: string, barberId: string): Promise<Pick<DashboardStats, "todayCount" | "clientCount" | "monthlyRevenue" | "nextAppointmentTime">> {
   const supabase = await createClient();
 
   const today = todayIn(DEFAULT_TZ);
-  const weekStart = addDays(today, -dayOfWeek(today));
   const monthStart = `${today.slice(0, 7)}-01`;
   const [y, m] = today.split('-').map(Number);
   const nextMonthStart = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
 
-  const [todayCount, weekCount, monthCount, clientsRes, revenueRes, nextRes] = await Promise.all([
-    countReservas(idBarberia, barberId, today, addDays(today, 1)),
-    countReservas(idBarberia, barberId, weekStart, addDays(weekStart, 7)),
-    countReservas(idBarberia, barberId, monthStart, nextMonthStart),
+  const [todayCount, clientsRes, revenueRes, nextRes] = await Promise.all([
+    countReservas(supabase, idBarberia, barberId, today, addDays(today, 1)),
     todasLasFilas<{ id_cliente: string | null; id_guest: string | null }>(() => supabase
       .from('reserva')
       .select('id_cliente, id_guest')
@@ -179,11 +181,34 @@ export async function getDashboardStats(idBarberia: string, barberId: string): P
 
   return {
     todayCount,
-    weekCount,
-    monthCount,
     clientCount: clientes.size,
     monthlyRevenue,
     nextAppointmentTime: nextRes.data ? toZoned(nextRes.data.fecha_hora_inicio, DEFAULT_TZ).hora : null,
+  };
+}
+
+/**
+ * Get dashboard statistics for a barber
+ */
+export async function getDashboardStats(idBarberia: string, barberId: string): Promise<DashboardStats> {
+  const supabase = await createClient();
+
+  const today = todayIn(DEFAULT_TZ);
+  const weekStart = addDays(today, -dayOfWeek(today));
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const [y, m] = today.split('-').map(Number);
+  const nextMonthStart = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+
+  const [quick, weekCount, monthCount] = await Promise.all([
+    getQuickDashboardStats(idBarberia, barberId),
+    countReservas(supabase, idBarberia, barberId, weekStart, addDays(weekStart, 7)),
+    countReservas(supabase, idBarberia, barberId, monthStart, nextMonthStart),
+  ]);
+
+  return {
+    ...quick,
+    weekCount,
+    monthCount,
   };
 }
 
@@ -333,14 +358,52 @@ function soloDigitos(telefono: string | null | undefined) {
   return (telefono ?? '').replace(/\D/g, '');
 }
 
+const CLIENT_RESERVA_COLUMNS = `
+  id_reserva, fecha_hora_inicio, estado,
+  guest:guest_usuario!reserva_guest_fkey (nombre, apellido, correo, telefono),
+  usuario:usuario!reserva_cliente_fkey (nombre, apellido, email, telefono)
+`;
+
+type ClientReservaRow = {
+  id_reserva: number;
+  fecha_hora_inicio: string;
+  estado: string;
+  guest: unknown;
+  usuario: unknown;
+};
+
 /**
- * Get all unique clients (grouped by email) with booking stats for a barber
+ * Obtiene en una sola consulta estrecha (sin join a servicio ni columnas no usadas)
+ * tanto la lista de clientes con estadísticas como la asistencia mensual de los últimos 6 meses.
  */
-export async function getClientsWithStats(idBarberia: string, barberId: string): Promise<ClientStat[]> {
+export async function getClientsPageData(
+  idBarberia: string,
+  barberId: string
+): Promise<{ clients: ClientStat[]; monthlyStats: MonthlyAttendanceStat[] }> {
   const supabase = await createClient();
 
+  const now = new Date();
+  const slots: Array<{ key: string; label: string }> = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    slots.push({
+      key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+      label: d.toLocaleDateString('es-CL', { month: 'short' }),
+    });
+  }
+  const slotIndex = new Map(slots.map((s, idx) => [s.key, idx]));
+  const monthlyStats: MonthlyAttendanceStat[] = slots.map((s) => ({
+    month: s.label,
+    completadas: 0,
+    ausentes: 0,
+  }));
+
   const [{ data, error }, { data: blockedList }] = await Promise.all([
-    todasLasFilas<ReservaRow>(() => reservasDelBarbero(supabase, idBarberia, barberId)
+    todasLasFilas<ClientReservaRow>(() => supabase
+      .from('reserva')
+      .select(CLIENT_RESERVA_COLUMNS)
+      .eq('id_barberia', idBarberia)
+      .eq('id_profesional', barberId)
       .order('fecha_hora_inicio', { ascending: true })
       .order('id_reserva')),
     supabase
@@ -349,25 +412,37 @@ export async function getClientsWithStats(idBarberia: string, barberId: string):
       .eq('id_barberia', idBarberia),
   ]);
 
-  if (error) return [];
+  if (error) return { clients: [], monthlyStats };
 
   const blockedByEmail = new Map((blockedList ?? []).map((b) => [b.correo, b.razon ?? null]));
-  const blockedByPhone = new Map(
-    (blockedList ?? []).filter((b) => soloDigitos(b.telefono)).map((b) => [soloDigitos(b.telefono), b.razon ?? null])
-  );
+  const blockedByPhone = new Map<string, string | null>();
+  for (const b of blockedList ?? []) {
+    const digits = soloDigitos(b.telefono);
+    if (digits) blockedByPhone.set(digits, b.razon ?? null);
+  }
 
-  // Group by correo to unify same person across multiple bookings
   const clientMap = new Map<string, ClientStat>();
 
-  for (const row of data as ReservaRow[]) {
-    const booking = toAppointment(row);
-    const cliente = booking.cliente;
+  for (const row of data) {
+    const fecha = toZoned(row.fecha_hora_inicio, DEFAULT_TZ).fecha;
+
+    // Asistencia mensual en la misma pasada
+    if (row.estado === 'completada' || row.estado === 'no_asistio') {
+      const idx = slotIndex.get(fecha.slice(0, 7));
+      if (idx !== undefined) {
+        if (row.estado === 'completada') monthlyStats[idx].completadas++;
+        else monthlyStats[idx].ausentes++;
+      }
+    }
+
+    const cliente = toClient(row as unknown as ReservaRow);
     if (!cliente?.correo) continue;
 
     const key = cliente.correo.toLowerCase();
     const phone = soloDigitos(cliente.telefono);
-    if (!clientMap.has(key)) {
-      clientMap.set(key, {
+    let stat = clientMap.get(key);
+    if (!stat) {
+      stat = {
         correo: cliente.correo,
         nombre: cliente.nombre,
         apellido: cliente.apellido,
@@ -378,37 +453,35 @@ export async function getClientsWithStats(idBarberia: string, barberId: string):
         ausentes: 0,
         canceladas: 0,
         pendientes: 0,
-        primera_visita: booking.fecha,
+        primera_visita: fecha,
         ultima_visita: null,
         attendance_percentage: null,
         bloqueado: blockedByEmail.has(key) || (phone ? blockedByPhone.has(phone) : false),
         razon_bloqueo: blockedByEmail.get(key) ?? (phone ? blockedByPhone.get(phone) ?? null : null),
-      });
+      };
+      clientMap.set(key, stat);
     }
 
-    const stat = clientMap.get(key)!;
-    // Update with latest info (most recent booking's contact data)
     stat.nombre = cliente.nombre;
     stat.apellido = cliente.apellido;
     stat.telefono = cliente.telefono ?? stat.telefono;
     stat.total_reservas++;
 
-    switch (booking.estado) {
+    switch (row.estado) {
       case 'completada': stat.completadas++; break;
       case 'no_asistio': stat.ausentes++;    break;
       case 'cancelada':  stat.canceladas++;  break;
       default:           stat.pendientes++;  break;
     }
 
-    if (!stat.primera_visita || booking.fecha < stat.primera_visita) {
-      stat.primera_visita = booking.fecha;
+    if (!stat.primera_visita || fecha < stat.primera_visita) {
+      stat.primera_visita = fecha;
     }
-    if (!stat.ultima_visita || booking.fecha > stat.ultima_visita) {
-      stat.ultima_visita = booking.fecha;
+    if (!stat.ultima_visita || fecha > stat.ultima_visita) {
+      stat.ultima_visita = fecha;
     }
   }
 
-  // Compute attendance % only from resolved bookings (completada + no_asistio)
   for (const stat of clientMap.values()) {
     const resolved = stat.completadas + stat.ausentes;
     stat.attendance_percentage = resolved > 0
@@ -416,7 +489,17 @@ export async function getClientsWithStats(idBarberia: string, barberId: string):
       : null;
   }
 
-  return Array.from(clientMap.values()).sort((a, b) => b.total_reservas - a.total_reservas);
+  return {
+    clients: Array.from(clientMap.values()).sort((a, b) => b.total_reservas - a.total_reservas),
+    monthlyStats,
+  };
+}
+
+/**
+ * Get all unique clients (grouped by email) with booking stats for a barber
+ */
+export async function getClientsWithStats(idBarberia: string, barberId: string): Promise<ClientStat[]> {
+  return (await getClientsPageData(idBarberia, barberId)).clients;
 }
 
 export interface ClientBookingDetail {
@@ -449,12 +532,18 @@ export async function getClientBookings(idBarberia: string, barberId: string, co
   ].filter(Boolean);
   if (filtros.length === 0) return [];
 
-  const { data, error } = await reservasDelBarbero(supabase, idBarberia, barberId).or(filtros.join(','));
+  const { data, error } = await supabase
+    .from('reserva')
+    .select('id_reserva, fecha_hora_inicio, estado, servicio:servicio!reserva_servicio_fkey (nombre)')
+    .eq('id_barberia', idBarberia)
+    .eq('id_profesional', barberId)
+    .or(filtros.join(','));
   if (error || !data) return [];
 
-  return (data as ReservaRow[]).map((row) => {
-    const b = toAppointment(row);
-    return { id: b.id, fecha: b.fecha, hora: b.hora, estado: b.estado, servicio_nombre: b.servicio?.nombre ?? null };
+  return data.map((row) => {
+    const { fecha, hora } = toZoned(row.fecha_hora_inicio, DEFAULT_TZ);
+    const servicio = one<{ nombre: string }>(row.servicio);
+    return { id: row.id_reserva, fecha, hora, estado: row.estado, servicio_nombre: servicio?.nombre ?? null };
   });
 }
 

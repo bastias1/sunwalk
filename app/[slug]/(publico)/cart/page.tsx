@@ -1,16 +1,14 @@
 import { notFound } from "next/navigation";
-import { getActiveProducts } from "@/lib/services/product-service";
 import { getBarberiaCached } from "@/lib/barberia-server";
+import { getProductosPublicosCached } from "@/lib/cache-publico";
 import { CartClient } from "./cart-client";
-
-export const dynamic = 'force-dynamic';
 
 export default async function CartPage({ params }: { params: Promise<{ slug: string }> }) {
     const barberia = await getBarberiaCached((await params).slug);
     if (!barberia) notFound();
 
-    // Fetch only active products for the carousel (upsell)
-    const products = await getActiveProducts(barberia.id_barberia);
+    // Fetch up to 12 active products for the upsell carousel (cached)
+    const products = await getProductosPublicosCached(barberia.id_barberia, 12);
 
     return <CartClient products={products} />;
 }

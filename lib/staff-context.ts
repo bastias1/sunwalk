@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/utils/supabase/server";
+import { createClient, getUserCached } from "@/utils/supabase/server";
 import type { Barberia } from "./barberia";
 import { getBarberiaCached } from "./barberia-server";
 import { getRolApp, isAdminRol, isStaffRol, type RolApp } from "./roles";
@@ -30,13 +30,13 @@ export interface StaffContext {
  * Devuelve null sin sesión o si la barbería no existe.
  */
 export const getStaffContext = cache(async (slug: string): Promise<StaffContext | null> => {
+  const [user, barberia] = await Promise.all([
+    getUserCached(),
+    getBarberiaCached(slug),
+  ]);
+  if (!user || !barberia) return null;
+
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  const barberia = await getBarberiaCached(slug);
-  if (!barberia) return null;
-
   const [rol, { data: usuario }, { data: profesional }] = await Promise.all([
     getRolApp(supabase, user.id, barberia.id_barberia),
     supabase

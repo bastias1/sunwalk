@@ -2,14 +2,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EncabezadoSeccion } from "@/components/cuenta/secciones";
 import { AvatarUpload } from "@/components/dashboard/avatar-upload";
 import { ProfileForm } from "@/components/profile/profile-form";
-import { requireCuenta } from "@/lib/cuenta";
+import { getUsuarioCuenta, requireCuenta } from "@/lib/cuenta";
 
 export const dynamic = "force-dynamic";
 
 /** Perfil: foto, nombre y teléfono que ven las barberías donde trabaja o reserva, y el correo. */
 export default async function PerfilPage() {
-  const { supabase, user } = await requireCuenta("/cuenta/perfil");
-  const { data: usuario } = await supabase.from("usuario").select("nombre, apellido, profile_image").eq("id_usuario", user.id).maybeSingle();
+  const { user } = await requireCuenta("/cuenta/perfil");
+  const usuario = await getUsuarioCuenta();
   const nombre = [usuario?.nombre, usuario?.apellido].filter(Boolean).join(" ") || (user.email ?? "");
 
   return (
@@ -24,7 +24,14 @@ export default async function PerfilPage() {
           <AvatarUpload userId={user.id} currentImage={usuario?.profile_image} userName={nombre} />
         </CardContent>
       </Card>
-      <ProfileForm />
+      <ProfileForm
+        initialProfile={{
+          nombre: usuario?.nombre ?? "",
+          apellido: usuario?.apellido ?? "",
+          email: usuario?.email ?? user.email ?? "",
+          telefono: usuario?.telefono ?? "",
+        }}
+      />
     </>
   );
 }

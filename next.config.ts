@@ -12,6 +12,11 @@ const supabaseHosts = [
 const RUTAS_ANTIGUAS = ['agendar', 'tienda', 'cart', 'carrito', 'checkout', 'dashboard'];
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  compress: true,
+  experimental: {
+    optimizePackageImports: ["lucide-react", "date-fns", "recharts"],
+  },
   async redirects() {
     return [
       // El perfil por barbería se unificó en /cuenta
@@ -25,6 +30,8 @@ const nextConfig: NextConfig = {
     ];
   },
   images: {
+    formats: ['image/avif', 'image/webp'],
+    minimumCacheTTL: 3600,
     remotePatterns: supabaseHosts.map((hostname) => ({
       protocol: 'https' as const,
       hostname,

@@ -36,7 +36,7 @@ export function DisenoHome({ encabezado, nodos }: { encabezado: React.ReactNode;
           // teléfono: foto arriba que se funde hacia abajo; computador: de fondo, fundida hacia la izquierda
           <div className="absolute inset-x-0 top-0 -z-10 h-72 overflow-hidden md:inset-0 md:h-auto">
             {/* eslint-disable-next-line @next/next/no-img-element -- como los logos y la galería */}
-            <img src={foto} alt="" className="size-full object-cover" style={{ objectPosition: punto, transformOrigin: punto, transform: `scale(${encuadre.zoom / 100})` }} />
+            <img src={foto} alt="" fetchPriority="high" decoding="async" className="size-full object-cover" style={{ objectPosition: punto, transformOrigin: punto, transform: `scale(${encuadre.zoom / 100})` }} />
             <div className="absolute inset-0 bg-linear-to-t from-background via-background/70 via-30% to-transparent md:bg-linear-to-r md:from-40% md:via-background/80 md:via-58% md:to-85%" />
           </div>
         )}

@@ -1,5 +1,5 @@
 import { createServiceRoleClient } from "@/utils/supabase/service-role";
-import { DEFAULT_TZ, getBarberiaById } from "./barberia";
+import { DEFAULT_TZ } from "./barberia";
 import { toZoned } from "./datetime";
 import { one } from "./utils";
 
@@ -45,27 +45,29 @@ export interface ResenaPedido {
 
 export async function cargarResenaReserva(id: number): Promise<ResenaReserva | null> {
   const supabase = createServiceRoleClient();
-  const { data } = await supabase
-    .from("reserva")
-    .select(`
-      id_reserva, id_barberia, estado, fecha_hora_inicio, id_cliente, id_guest,
-      servicio:servicio!reserva_servicio_fkey (nombre),
-      profesional:profesional!reserva_profesional_fkey (alias, usuario:usuario!profesional_usuario_fkey (nombre)),
-      guest:guest_usuario!reserva_guest_fkey (nombre),
-      cliente:usuario!reserva_cliente_fkey (nombre)
-    `)
-    .eq("id_reserva", id)
-    .maybeSingle();
+  const [{ data }, { count }] = await Promise.all([
+    supabase
+      .from("reserva")
+      .select(`
+        id_reserva, id_barberia, estado, fecha_hora_inicio, id_cliente, id_guest,
+        barberia:barberia!reserva_barberia_fkey (slug),
+        servicio:servicio!reserva_servicio_fkey (nombre),
+        profesional:profesional!reserva_profesional_fkey (alias, usuario:usuario!profesional_usuario_fkey (nombre)),
+        guest:guest_usuario!reserva_guest_fkey (nombre),
+        cliente:usuario!reserva_cliente_fkey (nombre)
+      `)
+      .eq("id_reserva", id)
+      .maybeSingle(),
+    supabase
+      .from("resena")
+      .select("id_resena", { count: "exact", head: true })
+      .eq("id_reserva", id),
+  ]);
 
   if (!data) return null;
 
-  const { count } = await supabase
-    .from("resena")
-    .select("id_resena", { count: "exact", head: true })
-    .eq("id_reserva", id);
-
   const profesional = one<{ alias: string | null; usuario: unknown }>(data.profesional);
-  const barberia = await getBarberiaById(supabase, data.id_barberia);
+  const barberia = one<{ slug: string }>(data.barberia);
   return {
     tipo: "reserva",
     id: data.id_reserva,
@@ -88,6 +90,7 @@ export async function cargarResenaPedido(id: number): Promise<ResenaPedido | nul
     .from("pedido")
     .select(`
       id_pedido, id_barberia, estado, id_cliente,
+      barberia:barberia!pedido_barberia_fkey (slug),
       cliente:usuario!pedido_cliente_fkey (nombre),
       detalle_pedido!detalle_pedido_pedido_fkey (id_producto, producto:producto!detalle_pedido_producto_fkey (nombre, imagen_url))
     `)
@@ -97,7 +100,7 @@ export async function cargarResenaPedido(id: number): Promise<ResenaPedido | nul
   if (!data) return null;
 
   const detalles = (data.detalle_pedido ?? []) as Array<{ id_producto: number; producto: unknown }>;
-  const { data: resenas } = data.id_cliente
+  const { data: resenas } = data.id_cliente && detalles.length > 0
     ? await supabase
         .from("resena")
         .select("id_producto")
@@ -106,7 +109,7 @@ export async function cargarResenaPedido(id: number): Promise<ResenaPedido | nul
     : { data: [] };
   const resenados = new Set((resenas ?? []).map((r) => r.id_producto));
 
-  const barberia = await getBarberiaById(supabase, data.id_barberia);
+  const barberia = one<{ slug: string }>(data.barberia);
   return {
     tipo: "pedido",
     id: data.id_pedido,

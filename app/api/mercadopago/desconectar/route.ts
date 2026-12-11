@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { getStaffContext } from "@/lib/staff-context";
 import { createServiceRoleClient } from "@/utils/supabase/service-role";
+import { CACHE_TAGS, invalidarTags } from "@/lib/cache-publico";
 import { volverABarberia } from "../volver";
 
 /**
@@ -20,5 +21,6 @@ export async function POST(request: NextRequest) {
     console.error("Mercado Pago - error al desvincular:", error);
     return volverABarberia(request, slug, "error");
   }
+  invalidarTags(CACHE_TAGS.barberiaPagos(ctx.barberia.id_barberia));
   return volverABarberia(request, slug, "desconectado");
 }
