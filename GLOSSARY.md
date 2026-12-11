@@ -30,6 +30,14 @@ Domain terms used in the code. Names stay in Spanish where the code uses them.
 
 **Confirmada**: the client said they will attend, from the link in their email. Only this estado is called "confirmada".
 
+**Cancelación por la barbería**: staff cancelling a reserva before it starts. It has no deadline (unlike the client's) and may carry a motivo that the client reads in their email. Once the reserva has started it can no longer be cancelled.
+
+**Asistió / Ausente**: the staff names for the estados `completada` and `no_asistio`. Only marked once the reserva has started.
+
+**Corrección de asistencia**: staff switching a marked reserva between Asistió and Ausente, up to 3 days after it started. The first mark has no time limit.
+
+**Reseña archivada**: a reseña whose reserva was corrected from Asistió to Ausente. Hidden from the public and from ratings; it comes back if the reserva is corrected to Asistió again.
+
 **Apariencia**: how a barbería's public pages look, as chosen by its admin: Secciones, Modo, Tema and Diseño.
 
 **Sección**: one block of the barbería's home page that can be shown, hidden and reordered. The encabezado (header) is not one: it is always first.

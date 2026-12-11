@@ -29,7 +29,9 @@ export interface Appointment {
   id: number;
   fecha: string; // YYYY-MM-DD local
   hora: string;  // HH:mm local
+  inicio: string; // fecha_hora_inicio (ISO): antes se cancela, después se marca la asistencia
   estado: string;
+  motivo_cancelacion: string | null;
   created_at: string;
   notas: string | null;
   servicio: {
@@ -42,7 +44,7 @@ export interface Appointment {
 export type Booking = Appointment;
 
 const RESERVA_COLUMNS = `
-  id_reserva, fecha_hora_inicio, estado, monto, notas, created_at,
+  id_reserva, fecha_hora_inicio, estado, motivo_cancelacion, monto, notas, created_at,
   servicio:servicio!reserva_servicio_fkey (nombre, precio),
   guest:guest_usuario!reserva_guest_fkey (nombre, apellido, correo, telefono),
   usuario:usuario!reserva_cliente_fkey (nombre, apellido, email, telefono)
@@ -52,6 +54,7 @@ type ReservaRow = {
   id_reserva: number;
   fecha_hora_inicio: string;
   estado: string;
+  motivo_cancelacion: string | null;
   monto: number;
   notas: string | null;
   created_at: string;
@@ -79,7 +82,9 @@ function toAppointment(row: ReservaRow): Appointment {
     id: row.id_reserva,
     fecha,
     hora,
+    inicio: row.fecha_hora_inicio,
     estado: row.estado,
+    motivo_cancelacion: row.motivo_cancelacion,
     created_at: row.created_at,
     notas: row.notas,
     // El monto queda fijado en la reserva; puede diferir del precio actual

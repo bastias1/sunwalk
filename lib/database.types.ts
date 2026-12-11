@@ -174,6 +174,7 @@ export interface Database {
         estado: EstadoReserva;
         monto: number; // lo fija el trigger con el precio vigente
         notas: string | null;
+        motivo_cancelacion: string | null; // solo si la canceló el personal (máx. 300)
         recordatorio_enviado_at: string | null; // correo de recordatorio ya enviado
         created_at: string;
         updated_at: string;
@@ -254,6 +255,7 @@ export interface Database {
         id_producto: number | null;
         calificacion: number; // 1-5
         comentario: string | null;
+        archivada_at: string | null; // su reserva se corrigió a ausente: oculta al público
         created_at: string;
         updated_at: string;
       }, "id_barberia" | "calificacion">;

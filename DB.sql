@@ -557,6 +557,7 @@ CREATE TABLE public.reserva (
   estado            text             NOT NULL DEFAULT 'pendiente',
   monto             public.monto_clp NOT NULL,     -- precio del servicio al reservar (lo asigna el trigger)
   notas             text,
+  motivo_cancelacion text,                         -- opcional, solo si el personal la canceló (va en el correo al cliente)
   recordatorio_enviado_at timestamptz,             -- correo de recordatorio (24 h antes) ya enviado
   created_at        timestamptz      NOT NULL DEFAULT now(),
   updated_at        timestamptz      NOT NULL DEFAULT now(),
@@ -574,6 +575,8 @@ CREATE TABLE public.reserva (
   CONSTRAINT reserva_estado_check CHECK (estado IN ('pendiente','confirmada','completada','cancelada','no_asistio')),
   CONSTRAINT reserva_rango      CHECK (fecha_hora_fin > fecha_hora_inicio),
   CONSTRAINT reserva_un_cliente CHECK (num_nonnulls(id_cliente, id_guest) = 1),
+  CONSTRAINT reserva_motivo_cancelacion CHECK (
+    motivo_cancelacion IS NULL OR (estado = 'cancelada' AND char_length(motivo_cancelacion) <= 300)),
   -- Una persona no puede tener dos reservas solapadas (en ninguna barbería)
   CONSTRAINT reserva_sin_solape EXCLUDE USING gist (
     id_profesional WITH =,
@@ -724,6 +727,7 @@ CREATE TABLE public.resena (
   id_producto    bigint,
   calificacion   smallint    NOT NULL,
   comentario     text,
+  archivada_at   timestamptz,                      -- su reserva se corrigió de asistió a ausente: oculta al público
   created_at     timestamptz NOT NULL DEFAULT now(),
   updated_at     timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT resena_pkey PRIMARY KEY (id_resena),
@@ -1338,7 +1342,7 @@ SELECT id_barberia, id_producto,
        round(avg(calificacion), 1) AS promedio,
        count(*)                    AS cantidad
 FROM public.resena
-WHERE id_producto IS NOT NULL
+WHERE id_producto IS NOT NULL AND archivada_at IS NULL
 GROUP BY id_barberia, id_producto;
 
 CREATE VIEW public.v_calificacion_profesional WITH (security_invoker = true) AS
@@ -1346,7 +1350,7 @@ SELECT id_barberia, id_profesional,
        round(avg(calificacion), 1) AS promedio,
        count(*)                    AS cantidad
 FROM public.resena
-WHERE id_profesional IS NOT NULL
+WHERE id_profesional IS NOT NULL AND archivada_at IS NULL
 GROUP BY id_barberia, id_profesional;
 
 -- Productos bajo el stock mínimo (alerta de reposición)
@@ -1911,13 +1915,15 @@ CREATE POLICY pago_select ON public.pago FOR SELECT TO authenticated
 
 -- ---------------- Opiniones y BI ----------------
 
--- resena: públicas; el autor registrado crea, edita y borra las suyas; el admin modera
+-- resena: públicas; el autor registrado crea, edita y borra las suyas; el admin modera.
+-- Una archivada solo la ven su autor y el personal, y el autor ya no la edita (sí la borra)
 CREATE POLICY resena_select_publico ON public.resena FOR SELECT TO anon, authenticated
-  USING (true);
+  USING (archivada_at IS NULL OR id_cliente = (SELECT auth.uid()) OR private.es_staff(id_barberia));
 CREATE POLICY resena_insert_cliente ON public.resena FOR INSERT TO authenticated
   WITH CHECK (id_cliente = (SELECT auth.uid()) AND id_guest IS NULL);
 CREATE POLICY resena_update_autor ON public.resena FOR UPDATE TO authenticated
-  USING (id_cliente = (SELECT auth.uid())) WITH CHECK (id_cliente = (SELECT auth.uid()));
+  USING (id_cliente = (SELECT auth.uid()) AND archivada_at IS NULL)
+  WITH CHECK (id_cliente = (SELECT auth.uid()) AND archivada_at IS NULL);
 CREATE POLICY resena_delete ON public.resena FOR DELETE TO authenticated
   USING (id_cliente = (SELECT auth.uid()) OR private.es_admin(id_barberia));
 
@@ -1958,6 +1964,60 @@ END $$;
 CREATE TRIGGER a_reserva_restringir_cliente
   BEFORE UPDATE ON public.reserva
   FOR EACH ROW EXECUTE FUNCTION private.restringir_cliente_reserva();
+
+-- Cancelación por la barbería y corrección de asistencia (reglas para quien llama desde la API;
+-- el backend y las funciones del sistema quedan fuera). Prueba: tests/sql/estado_reserva.sql
+CREATE FUNCTION private.reglas_estado_reserva()
+RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  IF NEW.estado = OLD.estado OR current_user NOT IN ('anon','authenticated') THEN
+    RETURN NEW;
+  END IF;
+  IF private.es_staff(OLD.id_barberia) AND NOT private.es_admin(OLD.id_barberia)
+     AND OLD.id_profesional <> (SELECT auth.uid()) THEN
+    RAISE EXCEPTION 'Solo puedes cambiar tus propias citas' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF OLD.estado = 'cancelada' THEN
+    RAISE EXCEPTION 'La cita ya está cancelada' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.estado = 'cancelada' THEN
+    IF now() >= OLD.fecha_hora_inicio THEN
+      RAISE EXCEPTION 'La cita ya empezó: no se puede cancelar' USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF NEW.estado IN ('completada','no_asistio') THEN
+    IF now() < OLD.fecha_hora_inicio THEN
+      RAISE EXCEPTION 'La cita aún no empieza: no se puede marcar la asistencia' USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.estado IN ('completada','no_asistio') AND now() > OLD.fecha_hora_inicio + interval '3 days' THEN
+      RAISE EXCEPTION 'La asistencia solo se puede corregir hasta 3 días después de la cita' USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF OLD.estado IN ('completada','no_asistio') THEN
+    RAISE EXCEPTION 'Una cita ya marcada solo se corrige entre asistió y ausente' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER b_reserva_reglas_estado
+  BEFORE UPDATE OF estado ON public.reserva
+  FOR EACH ROW EXECUTE FUNCTION private.reglas_estado_reserva();
+
+-- Asistió -> ausente archiva la reseña; ausente -> asistió la devuelve
+CREATE FUNCTION private.archivar_resena_reserva()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF OLD.estado = 'completada' AND NEW.estado = 'no_asistio' THEN
+    UPDATE public.resena SET archivada_at = now()
+    WHERE id_barberia = NEW.id_barberia AND id_reserva = NEW.id_reserva AND archivada_at IS NULL;
+  ELSIF OLD.estado = 'no_asistio' AND NEW.estado = 'completada' THEN
+    UPDATE public.resena SET archivada_at = NULL
+    WHERE id_barberia = NEW.id_barberia AND id_reserva = NEW.id_reserva AND archivada_at IS NOT NULL;
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE TRIGGER reserva_archivar_resena
+  AFTER UPDATE OF estado ON public.reserva
+  FOR EACH ROW EXECUTE FUNCTION private.archivar_resena_reserva();
 
 CREATE FUNCTION private.restringir_cliente_pedido()
 RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
@@ -2442,7 +2502,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT round(avg(r.calificacion), 1), count(*)::integer
   FROM public.resena r
   JOIN public.barberia b ON b.id_barberia = r.id_barberia AND b.activa
-  WHERE r.id_barberia = p_barberia;
+  WHERE r.id_barberia = p_barberia AND r.archivada_at IS NULL;
 $$;
 REVOKE EXECUTE ON FUNCTION public.resumen_resenas(uuid) FROM PUBLIC;
 GRANT  EXECUTE ON FUNCTION public.resumen_resenas(uuid) TO anon, authenticated;
@@ -2647,7 +2707,7 @@ AS $function$
   LEFT JOIN public.usuario up        ON up.id_usuario = r.id_profesional
   LEFT JOIN public.servicio s        ON s.id_barberia = r.id_barberia AND s.id_servicio = r.id_servicio
   LEFT JOIN public.producto pr       ON pr.id_barberia = r.id_barberia AND pr.id_producto = r.id_producto
-  WHERE r.id_barberia = p_barberia
+  WHERE r.id_barberia = p_barberia AND r.archivada_at IS NULL
   ORDER BY r.created_at DESC
   LIMIT least(greatest(coalesce(p_limite, 10), 1), 200);
 $function$;
