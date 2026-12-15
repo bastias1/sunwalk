@@ -30,8 +30,8 @@ interface WeeklyScheduleProps {
 const HORARIO_COLUMNS = 'id:id_horario, id_sucursal, dia_semana, hora_inicio, hora_fin, activo';
 
 function scheduleErrorMessage(error: { code?: string; message?: string }, fallback: string) {
-  // horario_atencion_sin_solape: un barbero no puede tener tramos superpuestos el mismo día
-  if (error?.code === '23P01') return 'Se superpone con otro horario activo de ese día';
+  // horario_atencion_sin_solape: un barbero no puede tener tramos superpuestos el mismo día en la misma barbería
+  if (error?.code === '23P01') return 'Se superpone con otro horario activo de ese día en esta barbería';
   // a_horario_sucursal_asignada: solo en sucursales asignadas por el administrador
   if (error?.code === '23514' && error.message) return error.message;
   return fallback;

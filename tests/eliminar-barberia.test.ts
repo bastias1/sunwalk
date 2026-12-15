@@ -71,11 +71,17 @@ describe("eliminarBarberiaDe", () => {
   });
 
   it("si el borrado falla, la app no cancela la suscripción ni desvincula Mercado Pago por su cuenta", async () => {
-    const r = await eliminarBarberiaDe(cliente({ errorRpc: "PEDIDOS_PENDIENTES" }), entrada);
-    expect(r).toMatchObject({ success: false, error: expect.stringContaining("pedidos pagados") });
-    // solo se cortó la renovación (cancelar); lo demás va dentro de la transacción de la RPC
-    expect(rpcs).toEqual(["eliminar_barberia"]);
-    expect(notificarCambioReserva).not.toHaveBeenCalled();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await eliminarBarberiaDe(cliente({ errorRpc: "PEDIDOS_PENDIENTES" }), entrada);
+      expect(r).toMatchObject({ success: false, error: expect.stringContaining("pedidos pagados") });
+      // solo se cortó la renovación (cancelar); lo demás va dentro de la transacción de la RPC
+      expect(rpcs).toEqual(["eliminar_barberia"]);
+      expect(notificarCambioReserva).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledWith("[eliminar barbería]", { message: "PEDIDOS_PENDIENTES" });
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("sin cobro automático no intenta cancelar nada", async () => {
