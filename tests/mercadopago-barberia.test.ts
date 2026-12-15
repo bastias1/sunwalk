@@ -61,10 +61,16 @@ describe("tokenBarberia", () => {
   });
 
   it("una falla pasajera con el token aún vigente sigue con él, sin desconectar", async () => {
-    vi.mocked(renovarTokens).mockRejectedValue(new Error("fetch failed"));
-    const { admin, updates } = adminFalso([{ estado: "conectada", expira_at: en(5 * DIA) }], [secreto("A")]);
-    await expect(tokenBarberia(admin, "b1")).resolves.toBe("A");
-    expect(updates).toHaveLength(0);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      vi.mocked(renovarTokens).mockRejectedValue(new Error("fetch failed"));
+      const { admin, updates } = adminFalso([{ estado: "conectada", expira_at: en(5 * DIA) }], [secreto("A")]);
+      await expect(tokenBarberia(admin, "b1")).resolves.toBe("A");
+      expect(updates).toHaveLength(0);
+      expect(error).toHaveBeenCalledWith("Mercado Pago - no se pudo renovar el token:", expect.any(Error));
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("una falla pasajera con el token ya vencido desconecta: no hay con qué cobrar", async () => {
