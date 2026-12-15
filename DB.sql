@@ -530,6 +530,53 @@ CREATE TABLE public.horario_atencion (
   ) WHERE (activo)
 );
 
+-- Al desactivar a un profesional en una barbería se desactivan sus horarios ahí
+-- (borrado lógico de la barbería, baja del equipo, "También atiende clientes", anonimización)
+CREATE OR REPLACE FUNCTION private.desactivar_horarios_profesional()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF OLD.activo AND NOT NEW.activo THEN
+    UPDATE public.horario_atencion SET activo = false
+    WHERE id_barberia = NEW.id_barberia AND id_profesional = NEW.id_profesional AND activo;
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE TRIGGER profesional_desactivar_horarios
+  AFTER UPDATE OF activo ON public.profesional
+  FOR EACH ROW EXECUTE FUNCTION private.desactivar_horarios_profesional();
+
+-- Al desactivar una membresía también se desactiva su ficha de profesional (y con ella sus horarios)
+CREATE OR REPLACE FUNCTION private.desactivar_profesional_membresia()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF OLD.activo AND NOT NEW.activo THEN
+    UPDATE public.profesional SET activo = false
+    WHERE id_barberia = NEW.id_barberia AND id_profesional = NEW.id_usuario AND activo;
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE TRIGGER usuario_barberia_desactivar_profesional
+  AFTER UPDATE OF activo ON public.usuario_barberia
+  FOR EACH ROW EXECUTE FUNCTION private.desactivar_profesional_membresia();
+
+-- Al suspender o eliminar una barbería se desactivan sus horarios
+-- (evita que sus barberos queden bloqueados por horario_atencion_sin_solape en otra barbería)
+CREATE OR REPLACE FUNCTION private.desactivar_horarios_barberia()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF OLD.activa AND NOT NEW.activa THEN
+    UPDATE public.horario_atencion SET activo = false
+    WHERE id_barberia = NEW.id_barberia AND activo;
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE TRIGGER barberia_desactivar_horarios
+  AFTER UPDATE OF activa ON public.barberia
+  FOR EACH ROW EXECUTE FUNCTION private.desactivar_horarios_barberia();
+
 -- Días en que un profesional no atiende (vacaciones, licencia, etc.)
 CREATE TABLE public.dia_bloqueado (
   id_dia_bloqueado bigint      GENERATED ALWAYS AS IDENTITY,
@@ -1355,16 +1402,30 @@ SELECT id_barberia, id_producto, nombre, stock, stock_minimo
 FROM public.producto
 WHERE activo AND stock <= stock_minimo;
 
--- Un horario activo solo puede estar en una sucursal asignada al barbero
+-- Un horario activo solo puede pertenecer a una barbería y profesional activos, asignado a esa sucursal
 CREATE OR REPLACE FUNCTION private.validar_horario_sucursal()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
-  IF NEW.activo AND NOT EXISTS (
-    SELECT 1 FROM public.profesional_sucursal ps
-    WHERE ps.id_barberia = NEW.id_barberia AND ps.id_profesional = NEW.id_profesional
-      AND ps.id_sucursal = NEW.id_sucursal
-  ) THEN
-    RAISE EXCEPTION 'El barbero no está asignado a esa sucursal' USING ERRCODE = 'check_violation';
+  IF NEW.activo THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM public.barberia b
+      WHERE b.id_barberia = NEW.id_barberia AND b.activa
+    ) THEN
+      RAISE EXCEPTION 'La barbería no está activa' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM public.profesional p
+      WHERE p.id_barberia = NEW.id_barberia AND p.id_profesional = NEW.id_profesional AND p.activo
+    ) THEN
+      RAISE EXCEPTION 'El profesional no está activo en esta barbería' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM public.profesional_sucursal ps
+      WHERE ps.id_barberia = NEW.id_barberia AND ps.id_profesional = NEW.id_profesional
+        AND ps.id_sucursal = NEW.id_sucursal
+    ) THEN
+      RAISE EXCEPTION 'El barbero no está asignado a esa sucursal' USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
@@ -2061,6 +2122,7 @@ BEGIN
   PERFORM public.mp_borrar(p_barberia);  -- se define más abajo (plpgsql la resuelve al ejecutar)
   UPDATE public.invitacion SET estado = 'cancelada' WHERE id_barberia = p_barberia AND estado = 'pendiente';
   UPDATE public.profesional SET activo = false WHERE id_barberia = p_barberia AND activo;
+  UPDATE public.horario_atencion SET activo = false WHERE id_barberia = p_barberia AND activo;
   UPDATE public.usuario_barberia SET activo = false WHERE id_barberia = p_barberia AND activo;
 
   -- Devuelve las reservas futuras canceladas para avisarles a los clientes
