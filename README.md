@@ -36,7 +36,7 @@ pnpm dev      # servidor de desarrollo (localhost:3000)
 pnpm build    # build de producción
 pnpm start    # servidor de producción
 pnpm lint     # ESLint
-pnpm test     # Vitest (usa un proyecto Supabase DE PRUEBAS, nunca producción)
+pnpm test     # Pruebas unitarias con Vitest
 ```
 
 ## Documentación
@@ -57,7 +57,7 @@ components/          Componentes (dashboard, booking, pagos, ui de shadcn)
 lib/                 Lógica compartida y lib/services/ (acceso a datos)
 utils/supabase/      Clientes de Supabase (navegador, servidor, service role)
 supabase/templates/  Plantillas HTML de los correos de Auth
-tests/               Pruebas Vitest contra la base de datos
+tests/               Pruebas unitarias con Vitest y comprobaciones SQL (tests/sql/)
 DB.sql               Base de datos completa: esquema, triggers, vistas, RLS, RPC y BI
 proxy.ts             Middleware (re-exporta utils/supabase/middleware.ts)
 ```
