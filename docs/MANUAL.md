@@ -376,18 +376,7 @@ Para entregar un sitio público a clientes, completa los `[COMPLETAR]` de `/term
 
 ## 12. Pruebas automáticas
 
-Las pruebas (Vitest) usan un proyecto Supabase **distinto al de producción**:
-
-1. Crea otro proyecto (o rama) de Supabase y aplícale `DB.sql`, más un plan activo con el módulo `bi` y otro sin él.
-2. Crea `.env.test.local`:
-
-```env
-TEST_SUPABASE_URL=https://<proyecto-de-pruebas>.supabase.co
-TEST_SUPABASE_PUBLISHABLE_KEY=<anon key>
-TEST_SUPABASE_SECRET_KEY=<service_role key>
-```
-
-3. Ejecuta `pnpm test`. El ayudante rechaza la URL de producción.
+Ejecuta `pnpm test` para correr las pruebas unitarias con Vitest (`tests/`). No requieren base de datos ni variables de entorno.
 
 ---
 
@@ -422,4 +411,3 @@ TEST_SUPABASE_SECRET_KEY=<service_role key>
 | El webhook no actualiza en local | `localhost` no recibe webhooks; en local la app sincroniza al abrir Dashboard → Suscripción |
 | Imágenes no cargan | Bucket `imgs` no es público o el host no está permitido en `next.config.ts` |
 | Cambié una variable y no surte efecto | Reinicia `pnpm dev` o redespliega en Vercel |
-| Las pruebas se niegan a ejecutarse | `TEST_SUPABASE_URL` apunta a producción: usa un proyecto de pruebas |
