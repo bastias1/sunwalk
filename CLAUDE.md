@@ -89,14 +89,14 @@ Other shared modules: `lib/staff-context.ts` (`getStaffContext(slug)` cached per
 
 | Table | Key columns | Notes |
 |-------|-------------|-------|
-| `barberia`, `sucursal` | `id_barberia`, `slug`, `logo_url`, `logo_oscuro_url`, `eslogan`, `descripcion`, `instagram`, `galeria`; `id_sucursal`, `slug` (auto from `nombre` if empty), `zona_horaria` | Tenant (public page content and branches edited in Dashboard → Mi Barbería) and its branches |
+| `barberia`, `sucursal` | `id_barberia`, `slug`, `logo_url`, `logo_oscuro_url`, `eslogan`, `descripcion`, `instagram`, `galeria`; `id_sucursal`, `slug` (auto from `nombre` if empty), `zona_horaria` | Tenant (public page content and branches edited in Dashboard → Mi Barbería) and its branches; setting `barberia.activa = false` deactivates `horario_atencion` |
 | `plan_suscripcion`, `plan_modulo`, `plan_limite`, `suscripcion`, `suscripcion_modulo`, `modulo`, `tipo_limite` | | SaaS plans; triggers enforce modules (`ecommerce`, `bi`) and limits |
 | `usuario` | `id_usuario` (=auth.users.id), `email`, `rol` ('superadmin'/'usuario'), `rut` (unused: removed from the app, always NULL), `deleted_at` | Created by trigger `crear_perfil_usuario` on `auth.users` (never insert it from the app); email kept in sync on change. `authenticated` can only UPDATE nombre/apellido/telefono/rut/profile_image (column grants) |
-| `usuario_barberia` | `id_usuario`, `id_barberia`, `rol` ('admin'/'profesional'/'cliente'), `activo` | Role per barbershop |
-| `profesional` | `id_barberia`, `id_profesional`, `alias`, `especialidad`, `activo` | Barber profile (has agenda) |
+| `usuario_barberia` | `id_usuario`, `id_barberia`, `rol` ('admin'/'profesional'/'cliente'), `activo` | Role per barbershop; setting `activo = false` deactivates `profesional` |
+| `profesional` | `id_barberia`, `id_profesional`, `alias`, `especialidad`, `activo` | Barber profile (has agenda); setting `activo = false` deactivates `horario_atencion` |
 | `servicio`, `profesional_servicio` | `id_servicio`, `duracion_min`, `precio`, `activo` | |
 | `profesional_sucursal` | `id_profesional`, `id_sucursal` | Branches where a barber works (admin assigns them in Mi Barbería). Public read. Removing one deactivates the barber's hours there |
-| `horario_atencion` | `id_horario`, `id_profesional`, `id_sucursal`, `dia_semana`, `hora_inicio`, `hora_fin`, `activo` | No overlaps (exclusion constraint, 23P01); an active row must be in a branch assigned to the barber (23514) |
+| `horario_atencion` | `id_horario`, `id_profesional`, `id_sucursal`, `dia_semana`, `hora_inicio`, `hora_fin`, `activo` | No overlaps (exclusion constraint, 23P01); an active row requires an active `barberia` and `profesional` assigned to that branch (23514) |
 | `dia_bloqueado` | `id_dia_bloqueado`, `id_profesional`, `fecha`, `motivo` | |
 | `guest_usuario` | `id_guest`, `id_barberia`, `correo` (unique per barbería) | Unregistered clients |
 | `reserva` | `id_reserva`, `fecha_hora_inicio`/`fin` (timestamptz), `estado` ('pendiente'/'confirmada'/'completada'/'cancelada'/'no_asistio'), `id_cliente` XOR `id_guest`, `monto` | Trigger sets `fecha_hora_fin` and `monto`, validates schedule; history in `reserva_historial` |
@@ -135,7 +135,7 @@ For the software's own administrators: `usuario.rol = 'superadmin'` (grant it fr
 - Exceptions using service role: `usuario.rol`/`deleted_at` (no column grant) and suspending an account (`auth.admin.updateUserById(id, { ban_duration })`). A superadmin cannot remove their own role or suspend themselves. Cortesía is refused when the barbería has a MercadoPago preapproval.
 
 ### Deleting a barbería
-Soft delete by its owner from `/cuenta`: cut the automatic Mercado Pago charge (`cancelar`, abort on failure) → RPC `eliminar_barberia` (service role, one transaction: subscription `cancelada`, `mp_borrar`, `activa = false`, `eliminada_at`, slug `eliminada-<uuid>`, future bookings cancelled and emailed, memberships off; refused with paid undelivered orders). No rows are deleted. Trigger `barberia_proteger` lets only the platform change `activa`, `id_propietario` and `eliminada_at`. DB rule checks live in `tests/sql/` (run each file as one query: it always rolls back and passes if the error starts with `OK`).
+Soft delete by its owner from `/cuenta`: cut the automatic Mercado Pago charge (`cancelar`, abort on failure) → RPC `eliminar_barberia` (service role, one transaction: subscription `cancelada`, `mp_borrar`, `activa = false`, `eliminada_at`, slug `eliminada-<uuid>`, future bookings cancelled and emailed, memberships, `profesional`, and `horario_atencion` off; refused with paid undelivered orders). No rows are deleted. Trigger `barberia_proteger` lets only the platform change `activa`, `id_propietario` and `eliminada_at`. DB rule checks live in `tests/sql/` (run each file as one query: it always rolls back and passes if the error starts with `OK`).
 
 ### Apariencia (look of a barbería's pages)
 - `barberia.apariencia` (jsonb, edited by the admin in Dashboard → Apariencia) holds `secciones` (which home page sections show, in what order) and `tema` (mode, colors, font, card style). Always read it with `leerApariencia` (`lib/apariencia.ts`): the admin can write any JSON through the API and the values end up in CSS.
