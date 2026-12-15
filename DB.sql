@@ -521,9 +521,11 @@ CREATE TABLE public.horario_atencion (
              REFERENCES public.sucursal(id_barberia, id_sucursal),
   CONSTRAINT horario_atencion_dia_semana_check CHECK (dia_semana BETWEEN 0 AND 6),
   CONSTRAINT horario_atencion_rango CHECK (hora_fin > hora_inicio),
-  -- La misma persona no puede tener dos tramos solapados el mismo día,
-  -- aunque sean en sucursales o barberías distintas
+  -- En una misma barbería, un profesional no puede tener dos tramos solapados el mismo día
+  -- (aunque sean en sucursales distintas). Entre barberías distintas sí se permite; las citas
+  -- reales siguen protegidas a nivel de persona por reserva_sin_solape y horarios_ocupados.
   CONSTRAINT horario_atencion_sin_solape EXCLUDE USING gist (
+    id_barberia    WITH =,
     id_profesional WITH =,
     dia_semana     WITH =,
     tsrange(DATE '2000-01-01' + hora_inicio, DATE '2000-01-01' + hora_fin) WITH &&
@@ -562,7 +564,7 @@ CREATE TRIGGER usuario_barberia_desactivar_profesional
   FOR EACH ROW EXECUTE FUNCTION private.desactivar_profesional_membresia();
 
 -- Al suspender o eliminar una barbería se desactivan sus horarios
--- (evita que sus barberos queden bloqueados por horario_atencion_sin_solape en otra barbería)
+-- (evita dejar horarios activos huérfanos en una barbería inactiva)
 CREATE OR REPLACE FUNCTION private.desactivar_horarios_barberia()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN

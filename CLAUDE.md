@@ -24,6 +24,7 @@ Functional spec from the thesis report: user stories HU-xx with acceptance crite
   - Pilot: the spec names Big Cut; production started with BENJVMIN (`/benjvmin`).
   - Google Calendar (HU-24): spec syncs only confirmed bookings; every status except `cancelada` gets an event showing its status (title prefix + color, `ESTADO_EVENTO` in `lib/google-calendar.ts`), and a cancellation deletes it. One-way: edits in Google never change the booking.
   - Customization: spec §3 puts advanced per-barbería visual customization out of scope; it is being built anyway by decision (Apariencia).
+  - Schedules & bookings across barberías (HU-05 / HU-02): weekly schedule non-overlap (`horario_atencion_sin_solape`) is scoped per barbería (including across its branches), allowing a barber active in multiple barberías to publish overlapping weekly hours; actual appointments (`reserva_sin_solape`, `horarios_ocupados`) remain global per person so a booked slot blocks the barber across barberías without exposing tenant/client data.
 
 ## Commands
 
@@ -94,7 +95,7 @@ Other shared modules: `lib/staff-context.ts` (`getStaffContext(slug)` cached per
 | `profesional` | `id_barberia`, `id_profesional`, `alias`, `especialidad`, `activo` | Barber profile (has agenda); setting `activo = false` deactivates `horario_atencion` |
 | `servicio`, `profesional_servicio` | `id_servicio`, `duracion_min`, `precio`, `activo` | |
 | `profesional_sucursal` | `id_profesional`, `id_sucursal` | Branches where a barber works (admin assigns them in Mi Barbería). Public read. Removing one deactivates the barber's hours there |
-| `horario_atencion` | `id_horario`, `id_profesional`, `id_sucursal`, `dia_semana`, `hora_inicio`, `hora_fin`, `activo` | No overlaps (exclusion constraint, 23P01); an active row requires an active `barberia` and `profesional` assigned to that branch (23514) |
+| `horario_atencion` | `id_horario`, `id_profesional`, `id_sucursal`, `dia_semana`, `hora_inicio`, `hora_fin`, `activo` | No overlaps within the same barbería across its branches (exclusion constraint, 23P01; allowed across distinct barberías, where `reserva_sin_solape` and `horarios_ocupados` remain global per person); an active row requires an active `barberia` and `profesional` assigned to that branch (23514) |
 | `dia_bloqueado` | `id_dia_bloqueado`, `id_profesional`, `fecha`, `motivo` | |
 | `guest_usuario` | `id_guest`, `id_barberia`, `correo` (unique per barbería) | Unregistered clients |
 | `reserva` | `id_reserva`, `fecha_hora_inicio`/`fin` (timestamptz), `estado` ('pendiente'/'confirmada'/'completada'/'cancelada'/'no_asistio'), `id_cliente` XOR `id_guest`, `monto` | Trigger sets `fecha_hora_fin` and `monto`, validates schedule; history in `reserva_historial` |
